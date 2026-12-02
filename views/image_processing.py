@@ -1,0 +1,247 @@
+"""Interactive laboratory for the classical image-processing techniques."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import cv2
+import numpy as np
+import streamlit as st
+
+from config import UPLOADS_DIR
+from modules.background_subtraction import BackgroundModels
+from modules.contour_detection import draw_regions, find_regions
+from modules.errors import VideoOpenError
+from modules.image_filters import apply_filter
+from modules.morphology import apply_morphology
+from modules.optical_flow import farneback_visual, lucas_kanade_visual, to_gray
+from modules.video_processor import is_allowed_video_name, read_frame_at, read_frames, read_two_frames, save_upload
+from ui.metrics_view import bgr_to_rgb
+from ui.session_media import get_shared_video, remember_video, render_session_bar
+from ui.theme import page_header
+
+
+def _load_uploaded_image(uploaded) -> np.ndarray | None:
+    data = np.frombuffer(uploaded.getvalue(), dtype=np.uint8)
+    image = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    if image is None:
+        st.error("تعذر قراءة الصورة")
+        return None
+    return image
+
+
+def _safe_frame(path: str, index: int = 0):
+    try:
+        return read_frame_at(path, index)
+    except VideoOpenError as exc:
+        st.error(str(exc))
+        return None
+
+
+def render() -> None:
+    page_header("تقنيات المعالجة", "مرشحات، شكل، خلفية، تدفق، ومحيطات")
+    render_session_bar()
+
+    image_file = st.file_uploader("صورة للمرشحات والعمليات الشكلية", type=["jpg", "jpeg", "png", "bmp", "webp"])
+    video_file = st.file_uploader(
+        "فيديو لطرح الخلفية والتدفق والمحيطات (أو استخدم فيديو تحليل الفيديو المشترك)",
+        type=["mp4", "avi", "mov"],
+        key="dip_upload",
+    )
+    if video_file is not None:
+        signature = ("dip", video_file.name, video_file.size)
+        if signature != st.session_state.get("dip_sig"):
+            try:
+                if not is_allowed_video_name(video_file.name):
+                    raise VideoOpenError("صيغة الفيديو غير مدعومة")
+                path = save_upload(video_file.getvalue(), video_file.name, UPLOADS_DIR)
+                remember_video(path)
+                st.session_state.dip_sig = signature
+                st.success("تم حفظ الفيديو ومشاركته مع صفحات التحليل والمقارنة")
+            except (VideoOpenError, OSError) as exc:
+                st.error(str(exc))
+
+    video_path, dip_meta = get_shared_video()
+    if video_path:
+        if dip_meta is not None and getattr(dip_meta, "frame_count", 0):
+            st.caption(f"{Path(video_path).name} — {int(dip_meta.frame_count)} إطار")
+        else:
+            st.caption(Path(video_path).name)
+    image = _load_uploaded_image(image_file) if image_file is not None else None
+
+    filters_tab, morph_tab, background_tab, flow_tab, contour_tab = st.tabs(
+        ["المرشحات", "العمليات الشكلية", "طرح الخلفية", "التدفق البصري", "المحيطات"]
+    )
+
+    with filters_tab:
+        st.caption("Gaussian للتنعيم، Median للضوضاء، Bilateral للحفاظ على الحواف.")
+        if image is None and video_path:
+            image = _safe_frame(video_path, 0)
+        if image is None:
+            st.info("ارفع صورة أو فيديو.")
+        else:
+            kind = st.selectbox("المرشح", ["gaussian", "median", "bilateral"], format_func=lambda n: n)
+            params = {
+                "gaussian_ksize": st.slider("حجم Gaussian", 1, 31, 5, 2),
+                "gaussian_sigma": st.slider("سيجما", 0.0, 10.0, 1.0, 0.5),
+                "median_ksize": st.slider("حجم Median", 3, 31, 5, 2),
+                "bilateral_d": st.slider("قطر Bilateral", 1, 25, 9, 2),
+                "bilateral_sigma_color": st.slider("سيجما اللون", 10.0, 200.0, 75.0, 5.0),
+                "bilateral_sigma_space": st.slider("سيجما المسافة", 10.0, 200.0, 75.0, 5.0),
+            }
+            filtered = apply_filter(image, kind, params)
+            c1, c2 = st.columns(2)
+            c1.image(bgr_to_rgb(image), caption="الأصل", use_container_width=True)
+            c2.image(bgr_to_rgb(filtered), caption="بعد المرشح", use_container_width=True)
+
+    with morph_tab:
+        st.caption("تآكل، تمدد، فتح، وإغلاق.")
+        source = image
+        if source is None and video_path:
+            source = _safe_frame(video_path, 0)
+        if source is None:
+            st.info("ارفع صورة أو فيديو.")
+        else:
+            gray = cv2.cvtColor(source, cv2.COLOR_BGR2GRAY)
+            threshold = st.slider("عتبة التحويل إلى صورة ثنائية", 0, 255, 127)
+            _, binary = cv2.threshold(gray, threshold, 255, cv2.THRESH_BINARY)
+            operation = st.selectbox("العملية", ["erode", "dilate", "open", "close"],
+                                     format_func=lambda n: {"erode": "تآكل", "dilate": "تمدد", "open": "فتح", "close": "إغلاق"}[n])
+            size = st.slider("حجم العنصر البنائي", 1, 21, 5, 2)
+            result = apply_morphology(binary, operation, size)
+            before = int(np.count_nonzero(binary))
+            after = int(np.count_nonzero(result))
+            c1, c2 = st.columns(2)
+            c1.image(binary, caption=f"ثنائي — بكسل أبيض: {before}", use_container_width=True)
+            c2.image(result, caption=f"بعد العملية — بكسل أبيض: {after}", use_container_width=True)
+
+    with background_tab:
+        st.caption("MOG2 و KNN يحددان البكسلات المتحركة، من غير تصنيف الجسم.")
+        if not video_path:
+            st.info("طرح الخلفية يحتاج فيديو.")
+        else:
+            count = st.slider("عدد الإطارات", 10, 80, 30, key="bg_frames")
+            history = st.slider("طول التاريخ", 10, 200, 40, key="bg_hist")
+            if st.button("تشغيل MOG2 و KNN على العينة"):
+                frames = read_frames(video_path, count)
+                models = BackgroundModels(history=history, var_threshold=16, detect_shadows=True)
+                mog2 = knn = None
+                for frame in frames:
+                    mog2, knn = models.apply_both(frame, threshold=200)
+                st.session_state.bg_preview = {
+                    "frame": frames[-1],
+                    "mog2": mog2,
+                    "knn": knn,
+                    "mog2_pixels": int(np.count_nonzero(mog2)),
+                    "knn_pixels": int(np.count_nonzero(knn)),
+                    "used": len(frames),
+                }
+            preview = st.session_state.get("bg_preview")
+            if preview:
+                st.caption(f"{preview['used']} إطار")
+                c1, c2, c3 = st.columns(3)
+                c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار الأخير", use_container_width=True)
+                c2.image(preview["mog2"], caption=f"MOG2 — {preview['mog2_pixels']} بكسل", use_container_width=True)
+                c3.image(preview["knn"], caption=f"KNN — {preview['knn_pixels']} بكسل", use_container_width=True)
+                difference = cv2.absdiff(preview["mog2"], preview["knn"])
+                st.image(difference, caption=f"الفرق المطلق بين القناعين — {int(np.count_nonzero(difference))} بكسل مختلف", use_container_width=True)
+
+    with flow_tab:
+        st.caption(
+            "Lucas-Kanade لنقاط محددة، و Farneback لكل بكسل. "
+            "التدفق يحتاج إطارين متتاليين: تختار رقم البداية والنظام يأخذ الإطار التالي تلقائياً."
+        )
+        if not video_path:
+            st.info("ارفع فيديو أعلاه لاستخدام التدفق البصري.")
+        else:
+            frame_count = int(getattr(dip_meta, "frame_count", 0) or 0)
+            if frame_count < 2:
+                # Some codecs report 0; still allow choosing a start index.
+                maximum = 5000
+                st.caption("عدد الإطارات غير مؤكد من الملف؛ جرّبي أرقاماً صغيرة مثل 0 أو 10.")
+            else:
+                maximum = max(0, frame_count - 2)
+            index = st.number_input(
+                "رقم الإطار",
+                min_value=0,
+                max_value=int(maximum),
+                value=0,
+                step=1,
+                key="flow_frame_index",
+                help="سيُستخدم هذا الإطار والإطار الذي يليه مباشرة.",
+            )
+            st.caption(f"سيُحسب التدفق بين الإطار {int(index)} والإطار {int(index) + 1}.")
+            if st.button("مقارنة طريقتي التدفق", key="flow_run"):
+                try:
+                    first, second = read_two_frames(video_path, int(index))
+                except VideoOpenError as exc:
+                    st.error(str(exc))
+                else:
+                    prev = to_gray(first)
+                    gray = to_gray(second)
+                    farne_vis, flow = farneback_visual(prev, gray)
+                    luke_vis, vectors = lucas_kanade_visual(second, prev, gray)
+                    magnitude = float(np.mean(np.linalg.norm(flow, axis=2)))
+                    st.session_state.flow_preview = {
+                        "first": first,
+                        "second": second,
+                        "farneback": farne_vis,
+                        "luke": luke_vis,
+                        "mean_mag": magnitude,
+                        "vectors": len(vectors),
+                        "index": int(index),
+                    }
+            preview = st.session_state.get("flow_preview")
+            if preview:
+                c1, c2, c3, c4 = st.columns(4)
+                start = preview.get("index", 0)
+                c1.image(
+                    bgr_to_rgb(preview["first"]),
+                    caption=f"إطار {start}",
+                    use_container_width=True,
+                )
+                c2.image(
+                    bgr_to_rgb(preview["second"]),
+                    caption=f"إطار {start + 1}",
+                    use_container_width=True,
+                )
+                c3.image(
+                    bgr_to_rgb(preview["farneback"]),
+                    caption=f"Farneback — متوسط المقدار {preview['mean_mag']:.2f}",
+                    use_container_width=True,
+                )
+                c4.image(
+                    bgr_to_rgb(preview["luke"]),
+                    caption=f"Lucas-Kanade — متجهات {preview['vectors']}",
+                    use_container_width=True,
+                )
+
+    with contour_tab:
+        st.caption("حدود المناطق المتحركة بعد حذف المساحات الصغيرة.")
+        if not video_path:
+            st.info("يلزم فيديو.")
+        else:
+            count = st.slider("إطارات تعلم الخلفية", 8, 60, 20, key="contour_frames")
+            minimum = st.slider("أقل مساحة", 50, 8000, 400, step=50, key="contour_area")
+            if st.button("استخراج المناطق المتحركة"):
+                frames = read_frames(video_path, count)
+                models = BackgroundModels(history=max(10, count), detect_shadows=True)
+                mask = None
+                for frame in frames:
+                    mask = models.apply(frame, "MOG2", threshold=200)
+                mask = apply_morphology(mask, "open", 3)
+                regions = find_regions(mask, minimum)
+                drawn = draw_regions(frames[-1], regions)
+                st.session_state.contour_preview = {
+                    "frame": frames[-1],
+                    "mask": mask,
+                    "drawn": drawn,
+                    "count": len(regions),
+                }
+            preview = st.session_state.get("contour_preview")
+            if preview:
+                st.caption(f"عدد المناطق بعد الترشيح: {preview['count']}")
+                c1, c2, c3 = st.columns(3)
+                c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار", use_container_width=True)
+                c2.image(preview["mask"], caption="القناع بعد الفتح", use_container_width=True)
+                c3.image(bgr_to_rgb(preview["drawn"]), caption="مربعات الحركة", use_container_width=True)

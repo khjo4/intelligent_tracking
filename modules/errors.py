@@ -1,0 +1,21 @@
+"""Application errors with messages suitable for the user interface."""
+
+
+class AppError(Exception):
+    """Base error for expected, user-facing failures."""
+
+
+class VideoOpenError(AppError):
+    """Raised when a video file cannot be opened or decoded."""
+
+
+class ModelLoadError(AppError):
+    """Raised when the detection model cannot be loaded."""
+
+
+class CameraError(AppError):
+    """Raised when a webcam or IP camera cannot be used."""
+
+
+class ExportError(AppError):
+    """Raised when a report or CSV file cannot be written."""
