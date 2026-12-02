@@ -8,22 +8,33 @@ import cv2
 import numpy as np
 import streamlit as st
 
-from config import UPLOADS_DIR
+from config import IMAGE_UPLOAD_MAX_BYTES, UPLOADS_DIR
 from modules.background_subtraction import BackgroundModels
 from modules.contour_detection import draw_regions, find_regions
 from modules.errors import VideoOpenError
 from modules.image_filters import apply_filter
 from modules.morphology import apply_morphology
 from modules.optical_flow import farneback_visual, lucas_kanade_visual, to_gray
-from modules.video_processor import is_allowed_video_name, read_frame_at, read_frames, read_two_frames, save_upload
+from modules.video_processor import (
+    is_allowed_video_name,
+    read_frame_at,
+    read_frames,
+    read_two_frames,
+    read_upload_bounded,
+    save_upload,
+)
 from ui.metrics_view import bgr_to_rgb
 from ui.session_media import get_shared_video, remember_video, render_session_bar
 from ui.theme import page_header
 
 
 def _load_uploaded_image(uploaded) -> np.ndarray | None:
-    data = np.frombuffer(uploaded.getvalue(), dtype=np.uint8)
-    image = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    try:
+        data = read_upload_bounded(uploaded, IMAGE_UPLOAD_MAX_BYTES)
+    except VideoOpenError as exc:
+        st.error(str(exc))
+        return None
+    image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         st.error("تعذر قراءة الصورة")
         return None
@@ -49,12 +60,13 @@ def render() -> None:
         key="dip_upload",
     )
     if video_file is not None:
-        signature = ("dip", video_file.name, video_file.size)
+        file_id = getattr(video_file, "file_id", None)
+        signature = ("dip", file_id) if file_id else ("dip", video_file.name, video_file.size)
         if signature != st.session_state.get("dip_sig"):
             try:
                 if not is_allowed_video_name(video_file.name):
                     raise VideoOpenError("صيغة الفيديو غير مدعومة")
-                path = save_upload(video_file.getvalue(), video_file.name, UPLOADS_DIR)
+                path = save_upload(video_file, video_file.name, UPLOADS_DIR)
                 remember_video(path)
                 st.session_state.dip_sig = signature
                 st.success("تم حفظ الفيديو ومشاركته مع صفحات التحليل والمقارنة")

@@ -4,8 +4,12 @@ __pycache__/
 *.pyc
 uploads/*
 !uploads/.gitkeep
-outputs/
-reports/
+outputs/**
+!outputs/**/
+!outputs/**/.gitkeep
+reports/**
+!reports/**/
+!reports/.gitkeep
 models/*.pt
 *.pt
 assets/*.mp4

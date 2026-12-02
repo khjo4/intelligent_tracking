@@ -29,14 +29,14 @@ def collect_runtime_info() -> dict[str, str]:
         try:
             module = importlib.import_module(module_name)
             info[label] = str(getattr(module, "__version__", "مثبت"))
-        except Exception:
+        except (ImportError, AttributeError, OSError):
             info[label] = "غير متاح"
     try:
         import torch
 
         info["PyTorch"] = torch.__version__
         info["CUDA"] = "متاح" if torch.cuda.is_available() else "غير متاح"
-    except Exception:
+    except (ImportError, OSError, RuntimeError, AttributeError):
         info["PyTorch"] = "غير متاح"
         info["CUDA"] = "غير متاح"
     return info

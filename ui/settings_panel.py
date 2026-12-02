@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import streamlit as st
 
 from config import COCO_CLASS_NAMES, arabic_name
+from modules.detector import coerce_model_path, model_choices
 
 
 def _sync(settings: dict) -> None:
     """Copy widget values into the shared settings dictionary."""
-    settings["model_path"] = st.session_state.set_model_path.strip() or settings["model_path"]
+    settings["model_path"] = coerce_model_path(st.session_state.set_model_path)
     settings["conf"] = float(st.session_state.set_conf)
     settings["iou"] = float(st.session_state.set_iou)
     settings["imgsz"] = int(st.session_state.set_imgsz)
@@ -56,7 +59,17 @@ def _sync(settings: dict) -> None:
 def render_detection_settings() -> None:
     """YOLO class, confidence, and display controls."""
     settings = st.session_state.settings
-    st.text_input("مسار النموذج", key="set_model_path")
+    choices = model_choices()
+    current = st.session_state.get("set_model_path")
+    if current not in choices:
+        st.session_state.set_model_path = coerce_model_path(current)
+    st.selectbox(
+        "النموذج",
+        options=choices,
+        format_func=lambda path: Path(path).name,
+        key="set_model_path",
+        help="يُقبل فقط أحد نماذج YOLO11 المعتمدة داخل مجلد models.",
+    )
     left, right = st.columns(2)
     with left:
         st.slider("عتبة الثقة", min_value=0.05, max_value=0.95, step=0.05, key="set_conf")

@@ -5,12 +5,14 @@ from __future__ import annotations
 import streamlit as st
 
 from config import default_settings
+from modules.detector import coerce_model_path, model_choices
 
 
 def init_state() -> None:
     """Initialize settings and widget values without overwriting user choices."""
     if "settings" not in st.session_state:
         st.session_state.settings = default_settings()
+    st.session_state.settings["model_path"] = coerce_model_path(st.session_state.settings.get("model_path"))
     st.session_state.setdefault("result", None)
     st.session_state.setdefault("comparison", None)
     st.session_state.setdefault("video_path", None)
@@ -67,3 +69,7 @@ def init_state() -> None:
     }
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
+    choices = model_choices()
+    if st.session_state.get("set_model_path") not in choices:
+        st.session_state.set_model_path = coerce_model_path(settings.get("model_path"))
+        settings["model_path"] = st.session_state.set_model_path

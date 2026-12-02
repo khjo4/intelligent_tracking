@@ -63,6 +63,8 @@ class FramePipeline:
         self._bg_signature: tuple | None = None
         self.prev_gray: np.ndarray | None = None
         self._time_origin: float | None = None
+        self._prev_wall: float | None = None
+        self._media_time = 0.0
 
     def _background(self) -> BackgroundModels:
         signature = (
@@ -75,22 +77,40 @@ class FramePipeline:
             self._bg_signature = signature
         return self.bg
 
-    def _timestamp(self, frame_idx: int, wall_time: float | None) -> float:
-        if self.source_type == "file":
+    def _timestamp(self, frame_idx: int, wall_time: float | None, collapse_stall: bool) -> float:
+        """Return seconds on the media clock.
+
+        File sources use the frame index. Live sources use the supplied clock,
+        but a gap caused by a Streamlit rerun is collapsed to one frame so
+        speeds and crossing times are not stretched by UI pauses.
+        """
+        if self.source_type == "file" or wall_time is None:
             return float(frame_idx) / self.fps
-        if wall_time is None:
-            return float(frame_idx) / self.fps
-        return float(wall_time)
+        wall = float(wall_time)
+        frame_dt = 1.0 / self.fps if self.fps > 0 else 0.04
+        if self._prev_wall is None:
+            self._prev_wall = wall
+            self._media_time = 0.0
+            return 0.0
+        delta = wall - self._prev_wall
+        self._prev_wall = wall
+        stall = collapse_stall and delta > frame_dt
+        # A multi-second jump is a paused event loop, not object motion.
+        if delta < 0 or stall or delta > max(15.0, frame_dt * 8):
+            delta = frame_dt
+        self._media_time += delta
+        return self._media_time
 
     def process_frame(
         self,
         frame: np.ndarray,
         frame_idx: int,
         wall_time: float | None = None,
+        collapse_stall: bool = False,
     ) -> FramePacket:
         """Run the configured techniques and return an annotated frame."""
         settings = self.settings
-        timestamp = self._timestamp(frame_idx, wall_time)
+        timestamp = self._timestamp(frame_idx, wall_time, collapse_stall)
         if self._time_origin is None:
             self._time_origin = timestamp
         relative_time = timestamp - self._time_origin
@@ -170,7 +190,7 @@ class FramePipeline:
             px_speed = 0.0
             kmh = None
             if track_id is not None:
-                self.counter.observe_track(track_id, name)
+                self.counter.observe_track(track_id, name, frame_idx)
                 centers.append((cx, cy))
                 direction, crossed = self.motion.update(
                     track_id,
@@ -227,8 +247,6 @@ class FramePipeline:
             unique_tracks=self.counter.unique_total,
             crossings_in_frame=crossings,
         )
-        if flow_image is not None and settings.get("flow_method") != "lucas_kanade":
-            flow_image = flow_image
         return FramePacket(
             annotated=annotated,
             records=records,
@@ -237,21 +255,35 @@ class FramePipeline:
             detection_count=len(rows),
         )
 
-    def snapshot(self) -> dict:
-        """Copy the current aggregates. These values come only from processed frames."""
+    def snapshot(self, *, include_history: bool = True) -> dict:
+        """Copy the current aggregates. These values come only from processed frames.
+
+        ``include_history=False`` skips the timeline, per-track rows, and
+        crossing event list so a live refresh does not copy the whole run.
+        """
         totals = self.counter.summary()
         meters = float(self.settings.get("meters_per_pixel") or 0.0)
+        if include_history:
+            direction_counts = self.motion.direction_counts()
+            crossing_events = list(self.motion.crossing_events)
+            timeline = list(self.counter.timeline)
+            tracks = self.motion.track_rows(meters)
+        else:
+            direction_counts = {}
+            crossing_events = []
+            timeline = []
+            tracks = []
         return {
             "total_detections": self.counter.total_detections,
             "unique_tracks": self.counter.unique_total,
             "unique_counts": dict(self.counter.class_counts),
             "frequency_counts": dict(self.counter.frequency),
-            "direction_counts": self.motion.direction_counts(),
+            "direction_counts": direction_counts,
             "crossing_counts": dict(self.motion.crossing_counts),
             "crossing_total": int(sum(self.motion.crossing_counts.values())),
-            "crossing_events": list(self.motion.crossing_events),
-            "timeline": list(self.counter.timeline),
-            "tracks": self.motion.track_rows(meters),
+            "crossing_events": crossing_events,
+            "timeline": timeline,
+            "tracks": tracks,
             "people": totals["people"],
             "vehicles": totals["vehicles"],
             "cars": totals["cars"],

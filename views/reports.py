@@ -15,12 +15,46 @@ from ui.session_media import render_session_bar
 from ui.theme import page_header
 
 
+def preview_detections_frame(path: str | Path, nrows: int = 300):
+    """Load only the first rows of a detections CSV."""
+    return pd.read_csv(path, encoding="utf-8-sig", nrows=int(nrows))
+
+
+_INLINE_CACHE_LIMIT = 32 * 1024 * 1024
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def _cached_file_bytes(path: str, mtime_ns: int, size: int) -> bytes:
+    _ = (mtime_ns, size)
+    return Path(path).read_bytes()
+
+
+def _file_bytes(file_path: Path) -> bytes:
+    """Read a download once per file version.
+
+    Modest files stay in Streamlit's data cache. A larger video is kept as a
+    single session entry so a rerun does not read it from disk again.
+    """
+    stat = file_path.stat()
+    signature = (str(file_path.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
+    if stat.st_size <= _INLINE_CACHE_LIMIT:
+        return _cached_file_bytes(*signature)
+    cached = st.session_state.get("_large_download")
+    if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == signature:
+        return cached[1]
+    payload = file_path.read_bytes()
+    st.session_state["_large_download"] = (signature, payload)
+    return payload
+
+
 def _download(path: str, label: str) -> None:
     file_path = Path(path)
     if not file_path.is_file():
         st.warning(f"الملف غير موجود: {file_path.name}")
         return
-    st.download_button(label, data=file_path.read_bytes(), file_name=file_path.name, key=f"dl_{file_path.name}")
+    stat = file_path.stat()
+    payload = _file_bytes(file_path)
+    st.download_button(label, data=payload, file_name=file_path.name, key=f"dl_{file_path.name}_{stat.st_mtime_ns}")
 
 
 def render() -> None:
@@ -54,10 +88,14 @@ def render() -> None:
     if result.get("detections_csv"):
         _download(result["detections_csv"], "تنزيل اكتشافات CSV")
         try:
-            detections = pd.read_csv(result["detections_csv"], encoding="utf-8-sig")
-            st.caption(f"صفوف الاكتشافات المحفوظة: {len(detections)}")
-            st.dataframe(detections.head(300), use_container_width=True, hide_index=True)
-        except Exception as exc:
+            preview_rows = 300
+            detections = preview_detections_frame(result["detections_csv"], preview_rows)
+            if len(detections) >= preview_rows:
+                st.caption(f"عرض أول {preview_rows} صف من ملف الاكتشافات")
+            else:
+                st.caption(f"صفوف الاكتشافات المحفوظة: {len(detections)}")
+            st.dataframe(detections, use_container_width=True, hide_index=True)
+        except (OSError, UnicodeError, ValueError, pd.errors.ParserError) as exc:
             st.warning(f"تعذر عرض جدول الاكتشافات: {exc}")
     if result.get("counts_csv"):
         _download(result["counts_csv"], "تنزيل إحصاءات العد CSV")

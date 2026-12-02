@@ -36,10 +36,11 @@ def render() -> None:
 
     uploaded = st.file_uploader("ملف الفيديو", type=["mp4", "avi", "mov"])
     if uploaded is not None:
-        signature = (uploaded.name, uploaded.size)
+        file_id = getattr(uploaded, "file_id", None)
+        signature = ("id", file_id) if file_id else ("meta", uploaded.name, uploaded.size)
         if signature != st.session_state.get("upload_sig"):
             try:
-                path = save_upload(uploaded.getvalue(), uploaded.name, UPLOADS_DIR)
+                path = save_upload(uploaded, uploaded.name, UPLOADS_DIR)
                 remember_video(path)
                 st.session_state.upload_sig = signature
                 st.success("تم حفظ الفيديو وأصبح متاحاً لبقية الصفحات")
