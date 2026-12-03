@@ -10,6 +10,7 @@ import streamlit as st
 from modules.errors import ExportError
 from modules.report_generator import generate_pdf_report
 from ui.charts import class_bar, class_pie, direction_chart, timeline_chart
+from ui.downloads import download_file
 from ui.metrics_view import render_details, render_metrics
 from ui.session_media import render_session_bar
 from ui.theme import page_header
@@ -20,41 +21,8 @@ def preview_detections_frame(path: str | Path, nrows: int = 300):
     return pd.read_csv(path, encoding="utf-8-sig", nrows=int(nrows))
 
 
-_INLINE_CACHE_LIMIT = 32 * 1024 * 1024
-
-
-@st.cache_data(show_spinner=False, max_entries=8)
-def _cached_file_bytes(path: str, mtime_ns: int, size: int) -> bytes:
-    _ = (mtime_ns, size)
-    return Path(path).read_bytes()
-
-
-def _file_bytes(file_path: Path) -> bytes:
-    """Read a download once per file version.
-
-    Modest files stay in Streamlit's data cache. A larger video is kept as a
-    single session entry so a rerun does not read it from disk again.
-    """
-    stat = file_path.stat()
-    signature = (str(file_path.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
-    if stat.st_size <= _INLINE_CACHE_LIMIT:
-        return _cached_file_bytes(*signature)
-    cached = st.session_state.get("_large_download")
-    if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == signature:
-        return cached[1]
-    payload = file_path.read_bytes()
-    st.session_state["_large_download"] = (signature, payload)
-    return payload
-
-
 def _download(path: str, label: str) -> None:
-    file_path = Path(path)
-    if not file_path.is_file():
-        st.warning(f"الملف غير موجود: {file_path.name}")
-        return
-    stat = file_path.stat()
-    payload = _file_bytes(file_path)
-    st.download_button(label, data=payload, file_name=file_path.name, key=f"dl_{file_path.name}_{stat.st_mtime_ns}")
+    download_file(path, label)
 
 
 def render() -> None:
