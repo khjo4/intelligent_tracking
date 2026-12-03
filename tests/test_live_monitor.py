@@ -143,6 +143,14 @@ def _render_running():
     render_runner("file", "clip.mp4", ready=True, key_prefix="run")
 
 
+def _render_analysis():
+    from ui.state import init_state
+    from views.analysis import render
+
+    init_state()
+    render()
+
+
 def _render_video_source():
     from ui.state import init_state
     from views.analysis import _render_video_source
@@ -198,3 +206,22 @@ def test_original_preview_is_skipped_while_the_file_job_is_active(monkeypatch: p
     shown.run()
     assert not shown.exception, shown.exception
     assert any(item.label == "معاينة الفيديو الأصلي" for item in shown.expander)
+
+
+def test_camera_tab_uses_the_laptop_webcam_only():
+    pytest.importorskip("streamlit.testing.v1")
+    from streamlit.testing.v1 import AppTest
+
+    app = AppTest.from_function(_render_analysis, default_timeout=60)
+    app.run()
+    assert not app.exception, app.exception
+    labels = [item.label for item in app.button]
+    assert "فحص الكاميرات" not in labels
+    assert "اختبار الكاميرا المحددة" not in labels
+    assert "اختبار اتصال البث" not in labels
+    assert all(item.label != "مصدر الكاميرا" for item in app.get("radio"))
+    assert all(item.label != "رقم الكاميرا" for item in app.selectbox)
+    assert all(item.label != "عنوان البث" for item in app.get("text_input"))
+    assert any(str(item.value) == "تستخدم كاميرا اللابتوب مباشرة." for item in app.caption)
+    start = next(item for item in app.button if item.key == "webcam_start")
+    assert start.disabled is False
