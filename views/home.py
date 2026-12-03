@@ -2,13 +2,128 @@
 
 from __future__ import annotations
 
+import html
+from pathlib import Path
+
 import streamlit as st
 
+from config import REPORTS_DIR, VIDEOS_DIR
+from modules.system_info import describe_compute_device
 from ui.charts import class_bar, class_pie, direction_chart, timeline_chart
 from ui.jobs import get_job
 from ui.metrics_view import render_details, render_metrics
 from ui.navigation import NAV_PAGES
 from ui.session_media import has_analysis_result, render_session_bar
+
+# A job is active while it is still running or paused. Finished jobs stay on
+# the dashboard only when they have already processed frames.
+_ACTIVE_STATUSES = frozenset({"running", "paused"})
+
+LANDING_ACTIONS: tuple[tuple[str, str, str, str], ...] = (
+    ("تحليل فيديو", "ارفع مقطعاً وابدأ تتبع الأجسام", "video", "landing_video"),
+    ("الكاميرا", "حلّل المشهد مباشرة من الكاميرا", "camera", "landing_camera"),
+    ("تقنيات المعالجة", "استكشف الفلاتر والحركة والصورة", "dip", "landing_dip"),
+    ("تحليل الحركة", "راجع المسارات والاتجاه وعبور الخط", "motion", "landing_motion"),
+    ("التقارير", "اعرض التقارير والملفات المحفوظة", "reports", "landing_reports"),
+    ("مقارنة الخوارزميات", "قارن الطرق التقليدية مع كشف YOLO", "compare", "landing_compare"),
+)
+
+
+def count_real_files(directory: Path) -> int:
+    """Count saved files, skipping ``.gitkeep`` and other hidden names."""
+    try:
+        entries = list(Path(directory).iterdir())
+    except (OSError, NotADirectoryError):
+        return 0
+    total = 0
+    for path in entries:
+        if path.name == ".gitkeep" or path.name.startswith("."):
+            continue
+        try:
+            if path.is_file():
+                total += 1
+        except OSError:
+            continue
+    return total
+
+
+def job_needs_dashboard(job: object | None) -> bool:
+    """True when a job is active or has already processed frames."""
+    if job is None:
+        return False
+    try:
+        processed = int(getattr(job, "processed", 0) or 0)
+    except (TypeError, ValueError):
+        processed = 0
+    if processed > 0:
+        return True
+    return getattr(job, "status", None) in _ACTIVE_STATUSES
+
+
+def heatmap_on_disk(heatmap: object) -> bool:
+    """True only when ``heatmap`` points at a file that is still on disk."""
+    if not isinstance(heatmap, (str, Path)):
+        return False
+    try:
+        return Path(heatmap).is_file()
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def build_status_strip_html(
+    *,
+    model_name: str,
+    weights_present: bool,
+    device: str,
+    device_note: str,
+    videos: int,
+    reports: int,
+) -> str:
+    """Return the RTL system-status strip. Values are escaped."""
+    presence = "الأوزان موجودة" if weights_present else "الأوزان غير موجودة"
+    presence_class = "is-ok" if weights_present else "is-missing"
+    return (
+        '<section class="home-status" dir="rtl" aria-label="حالة النظام">'
+        '<div class="home-status-item"><span>النموذج</span>'
+        f"<strong>{html.escape(model_name)}</strong>"
+        f'<em class="{presence_class}">{presence}</em></div>'
+        '<div class="home-status-item"><span>الجهاز</span>'
+        f"<strong>{html.escape(device)}</strong>"
+        f"<em>{html.escape(device_note)}</em></div>"
+        '<div class="home-status-item"><span>المخرجات</span>'
+        f"<strong>{int(videos)} فيديو · {int(reports)} تقرير</strong></div>"
+        "</section>"
+    )
+
+
+def _selected_model() -> tuple[str, bool]:
+    settings = st.session_state.get("settings") or {}
+    raw = settings.get("model_path")
+    if raw is None or not str(raw).strip():
+        return "غير محدد", False
+    path = Path(str(raw))
+    try:
+        present = path.is_file()
+    except OSError:
+        present = False
+    return path.name or "غير محدد", present
+
+
+def _render_status_strip() -> None:
+    name, present = _selected_model()
+    settings = st.session_state.get("settings") or {}
+    device, note = describe_compute_device(prefer_gpu=bool(settings.get("prefer_gpu", False)))
+    st.markdown(
+        build_status_strip_html(
+            model_name=name,
+            weights_present=present,
+            device=device,
+            device_note=note,
+            videos=count_real_files(VIDEOS_DIR),
+            reports=count_real_files(REPORTS_DIR),
+        ),
+        unsafe_allow_html=True,
+    )
 
 
 def _render_landing() -> None:
@@ -72,22 +187,20 @@ def _render_landing() -> None:
 
     st.markdown('<div class="landing-action-title" dir="rtl">ابدأ من هنا <span>اختر طريقة التحليل المناسبة لك</span></div>', unsafe_allow_html=True)
     with st.container(key="landing_actions"):
-        columns = st.columns(3)
-        actions = [
-            (columns[0], "تحليل فيديو", "ارفع مقطعاً وابدأ تتبع الأجسام", "video", "landing_video"),
-            (columns[1], "الكاميرا", "حلّل المشهد مباشرة من الكاميرا", "camera", "landing_camera"),
-            (columns[2], "تقنيات المعالجة", "استكشف الفلاتر والحركة والصورة", "dip", "landing_dip"),
-        ]
-        for column, title, caption, page_key, button_key in actions:
-            with column:
-                st.markdown(
-                    f'<div class="landing-action-copy" dir="rtl"><b>{title}</b><span>{caption}</span></div>',
-                    unsafe_allow_html=True,
-                )
-                if st.button("ابدأ الآن  ←", key=button_key, use_container_width=True):
-                    page = NAV_PAGES.get(page_key)
-                    if page is not None:
-                        st.switch_page(page)
+        for start in range(0, len(LANDING_ACTIONS), 3):
+            columns = st.columns(3)
+            for column, (title, caption, page_key, button_key) in zip(
+                columns, LANDING_ACTIONS[start : start + 3]
+            ):
+                with column:
+                    st.markdown(
+                        f'<div class="landing-action-copy" dir="rtl"><b>{title}</b><span>{caption}</span></div>',
+                        unsafe_allow_html=True,
+                    )
+                    if st.button("ابدأ الآن  ←", key=button_key, use_container_width=True):
+                        page = NAV_PAGES.get(page_key)
+                        if page is not None:
+                            st.switch_page(page)
 
     st.markdown(
         """
@@ -107,16 +220,27 @@ def _render_landing() -> None:
     )
 
 
-def _render_results() -> None:
-    job = get_job()
+def _processed_frames(job: object | None) -> int:
+    if job is None:
+        return 0
+    try:
+        return int(getattr(job, "processed", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _render_results(job: object | None) -> None:
     result = st.session_state.get("result")
-    if job is not None and job.processed > 0:
+    if job is not None and _processed_frames(job) > 0:
         st.markdown("### نتائج المعالجة الحالية")
         st.caption("نتائج أولية. أكمل المعالجة من صفحة الفيديو أو الكاميرا.", text_alignment="right")
         data = job.live_stats(include_history=False)
         render_metrics(data)
         render_details(data)
-    elif result and result.get("has_analysis"):
+        return
+    if job is not None and getattr(job, "status", None) in _ACTIVE_STATUSES:
+        st.info("المعالجة تعمل الآن. ستظهر الأرقام هنا بعد أول إطار.")
+    if result and result.get("has_analysis"):
         st.markdown("### آخر نتائج التحليل")
         render_metrics(result)
         render_details(result)
@@ -135,13 +259,36 @@ def _render_results() -> None:
                 for column, chart in zip(columns, available[start : start + 2]):
                     column.plotly_chart(chart, use_container_width=True)
         heatmap = result.get("heatmap_png")
-        if heatmap:
-            st.image(heatmap, caption="الخريطة الحرارية", use_container_width=True)
+        if heatmap_on_disk(heatmap):
+            st.image(str(heatmap), caption="الخريطة الحرارية", use_container_width=True)
+
+
+def _render_dashboard(job: object | None) -> None:
+    with st.container(key="home_dashboard"):
+        st.markdown(
+            """
+            <div class="home-dashboard-title" dir="rtl">
+              <h2>لوحة النتائج</h2>
+              <span>تظهر أولاً أثناء التحليل وبعد اكتماله</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if has_analysis_result():
+            if st.button("فتح التقارير  ←", key="home_goto_reports"):
+                page = NAV_PAGES.get("reports")
+                if page is not None:
+                    st.switch_page(page)
+        _render_results(job)
 
 
 def render() -> None:
     render_session_bar()
+    _render_status_strip()
+    job = get_job()
+    if has_analysis_result() or job_needs_dashboard(job):
+        _render_dashboard(job)
+        with st.expander("نظرة عامة", expanded=False):
+            _render_landing()
+        return
     _render_landing()
-    if has_analysis_result() or get_job() is not None:
-        st.markdown('<div class="landing-results-divider"></div>', unsafe_allow_html=True)
-        _render_results()
