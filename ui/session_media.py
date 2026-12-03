@@ -104,17 +104,13 @@ def render_session_bar(
     if need_video and not path:
         cols = st.columns(2)
         with cols[0]:
-            link_page("video", "تحليل الفيديو")
+            link_page("analysis", "التحليل")
         with cols[1]:
-            link_page("dip", "تقنيات المعالجة")
+            link_page("lab", "مختبر المعالجة")
         return None
 
     if need_result and not result:
-        cols = st.columns(2)
-        with cols[0]:
-            link_page("video", "تشغيل تحليل فيديو")
-        with cols[1]:
-            link_page("camera", "تشغيل كاميرا")
+        link_page("analysis", "بدء التحليل")
         return path
 
     return path

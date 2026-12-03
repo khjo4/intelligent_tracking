@@ -9,10 +9,18 @@ import streamlit as st
 
 from modules.errors import AppError
 from modules.video_processor import StreamProcessor
+from ui.downloads import download_button, existing_file
 from ui.jobs import clear_job, get_job, set_job
 from ui.metrics_view import bgr_to_rgb, render_details, render_metrics
 
 logger = logging.getLogger(__name__)
+
+SETTINGS_LOCKED_NOTE = "الإعدادات مقفلة لهذه المهمة، وتُطبَّق التغييرات على التحليل التالي فقط."
+
+
+def start_disabled(*, ready: bool, running: bool, paused: bool) -> bool:
+    """Keep Start off until a source is ready and no job is running or paused."""
+    return (not ready) or running or paused
 
 
 def finalize_job(job) -> dict | None:
@@ -72,6 +80,28 @@ def render_monitor(job) -> None:
         columns[1].image(bgr_to_rgb(job.last_flow), caption="التدفق البصري", use_container_width=True)
 
 
+def _open_report_button(key_prefix: str) -> None:
+    from ui.session_media import page_ref
+
+    if st.button("عرض التقرير الكامل", key=f"{key_prefix}_open_report"):
+        page = page_ref("reports")
+        if page is not None:
+            st.switch_page(page)
+
+
+def render_saved_output(result: dict, *, key_prefix: str) -> None:
+    """Play and download a finished video, and link to the full report."""
+    video = existing_file(result.get("output_video"))
+    if video is not None and video.suffix.lower() == ".mp4":
+        st.video(str(video))
+    if result.get("output_video"):
+        download_button(result["output_video"], "تنزيل الفيديو المعالج", key_prefix=key_prefix)
+    snapshot = existing_file(result.get("snapshot"))
+    if snapshot is not None:
+        st.image(str(snapshot), caption="آخر إطار محفوظ", use_container_width=True)
+    _open_report_button(key_prefix)
+
+
 def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> None:
     """Render transport controls and advance only a matching running job."""
     job = get_job()
@@ -84,8 +114,14 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
 
     running = job is not None and job.status == "running"
     paused = job is not None and job.status == "paused"
+    if running or paused:
+        st.caption(SETTINGS_LOCKED_NOTE)
     c1, c2, c3, c4 = st.columns(4)
-    start = c1.button("بدء", key=f"{key_prefix}_start", disabled=not ready or running)
+    start = c1.button(
+        "بدء",
+        key=f"{key_prefix}_start",
+        disabled=start_disabled(ready=ready, running=running, paused=paused),
+    )
     pause = c2.button("إيقاف مؤقت", key=f"{key_prefix}_pause", disabled=not running)
     resume = c3.button("استئناف", key=f"{key_prefix}_resume", disabled=not paused)
     stop = c4.button("إيقاف", key=f"{key_prefix}_stop", disabled=job is None or job.status not in {"running", "paused"})
@@ -117,12 +153,10 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
     job = get_job()
     if job is None or job.source_type != expected_type:
         result = st.session_state.get("result")
-        if result and result.get("source_type") == expected_type:
+        if result and result.get("source_type") == expected_type and result.get("has_analysis"):
             st.success("آخر نتيجة محفوظة في هذه الجلسة")
             render_metrics(result)
-            snapshot = result.get("snapshot")
-            if snapshot:
-                st.image(snapshot, caption="آخر إطار محفوظ", use_container_width=True)
+            render_saved_output(result, key_prefix=key_prefix)
         return
 
     if job.status == "paused":
@@ -142,7 +176,9 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
             return
         render_monitor(job)
         if finished:
-            finalize_job(job)
+            result = finalize_job(job)
             st.success("اكتملت المعالجة")
+            if result and result.get("has_analysis"):
+                render_saved_output(result, key_prefix=key_prefix)
         else:
             st.rerun()

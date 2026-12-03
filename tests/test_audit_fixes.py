@@ -391,25 +391,9 @@ def _smoke_home():
     render()
 
 
-def _smoke_video():
+def _smoke_analysis():
     from ui.state import init_state
-    from views.video_analysis import render
-
-    init_state()
-    render()
-
-
-def _smoke_camera():
-    from ui.state import init_state
-    from views.live_camera import render
-
-    init_state()
-    render()
-
-
-def _smoke_motion():
-    from ui.state import init_state
-    from views.motion_analysis import render
+    from views.analysis import render
 
     init_state()
     render()
@@ -423,25 +407,9 @@ def _smoke_reports():
     render()
 
 
-def _smoke_dip():
+def _smoke_lab():
     from ui.state import init_state
-    from views.image_processing import render
-
-    init_state()
-    render()
-
-
-def _smoke_compare():
-    from ui.state import init_state
-    from views.comparison import render
-
-    init_state()
-    render()
-
-
-def _smoke_about():
-    from ui.state import init_state
-    from views.about import render
+    from views.lab import render
 
     init_state()
     render()
@@ -451,16 +419,7 @@ def test_streamlit_pages_smoke():
     pytest.importorskip("streamlit.testing.v1")
     from streamlit.testing.v1 import AppTest
 
-    for script in (
-        _smoke_home,
-        _smoke_video,
-        _smoke_camera,
-        _smoke_motion,
-        _smoke_reports,
-        _smoke_dip,
-        _smoke_compare,
-        _smoke_about,
-    ):
+    for script in (_smoke_home, _smoke_analysis, _smoke_reports, _smoke_lab):
         app = AppTest.from_function(script, default_timeout=60)
         app.run()
         assert not app.exception, script.__name__
