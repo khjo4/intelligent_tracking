@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import copy
 import csv
+import hashlib
+import json
 import logging
 import os
 import sys
+import threading
 import time
 import urllib.parse
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +26,13 @@ from config import (
     DETECTION_CSV_FIELDS,
     FRAMES_DIR,
     HEATMAPS_DIR,
+    OUTPUTS_DIR,
+    OUTPUTS_MAX_BYTES,
+    REPORTS_DIR,
+    REPORTS_MAX_BYTES,
+    STORAGE_MAX_AGE_SECONDS,
+    UPLOADS_DIR,
+    UPLOADS_MAX_BYTES,
     VIDEOS_DIR,
     ensure_dirs,
 )
@@ -28,6 +40,17 @@ from modules.errors import CameraError, VideoOpenError
 from modules.pipeline import FramePipeline
 
 logger = logging.getLogger(__name__)
+_CAPTURE_LOCK = threading.Lock()
+_SAVE_LOCK = threading.Lock()
+_FFMPEG_OPTIONS = "rtsp_transport;tcp|stimeout;7000000|max_delay;500000"
+_UPLOAD_CHUNK = 1024 * 1024
+_RETENTION_GRACE_SECONDS = 120
+_BLOCKED_STREAM_HOSTS = {
+    "169.254.169.254",
+    "metadata.google.internal",
+    "metadata.google.internal.",
+}
+_INDEX_NAME = ".content-index.json"
 
 
 @dataclass
@@ -44,35 +67,181 @@ class VideoMetadata:
 
 
 def validate_stream_url(url: str) -> str:
-    """Accept HTTP(S) and RTSP URLs and reject every other scheme."""
+    """Accept HTTP(S) and RTSP URLs and reject every other scheme or unsafe target."""
     value = (url or "").strip()
-    if not value or any(character in value for character in "\r\n\t "):
+    if not value or len(value) > 2048:
+        raise CameraError("عنوان البث فارغ أو أطول من الحد المسموح")
+    if any(character in value for character in "\r\n\t \\") or any(ord(character) < 32 for character in value):
         raise CameraError("عنوان البث فارغ أو يحتوي على مسافات غير مسموحة")
-    parsed = urllib.parse.urlparse(value)
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as exc:
+        raise CameraError("عنوان البث غير صالح") from exc
     if parsed.scheme.lower() not in {"http", "https", "rtsp", "rtsps"}:
         raise CameraError("بروتوكول البث يجب أن يكون HTTP أو HTTPS أو RTSP")
-    if not parsed.netloc:
+    if not hostname or not parsed.netloc:
         raise CameraError("عنوان البث لا يحتوي على عنوان الجهاز أو المنفذ")
+    if hostname.lower().rstrip(".") in _BLOCKED_STREAM_HOSTS:
+        raise CameraError("عنوان البث غير مسموح")
+    if port is not None and not 1 <= int(port) <= 65535:
+        raise CameraError("منفذ البث غير صالح")
     return value
+
+
+def redact_stream_url(url: str) -> str:
+    """Drop userinfo from a stream URL so credentials are not shown or saved."""
+    text = str(url or "")
+    if "://" not in text:
+        return text
+    try:
+        parsed = urllib.parse.urlsplit(text)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return "stream"
+    if not parsed.scheme or not parsed.netloc or not hostname:
+        return text if not parsed.netloc else f"{parsed.scheme}://***"
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    netloc = f"{host}:{port}" if port else host
+    return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, ""))
+
+
+def _iter_chunks(data, chunk_size: int):
+    size = max(1, int(chunk_size))
+    if isinstance(data, (bytes, bytearray, memoryview)):
+        view = bytes(data)
+        for offset in range(0, len(view), size):
+            yield view[offset : offset + size]
+        return
+    if hasattr(data, "read"):
+        if hasattr(data, "seek"):
+            try:
+                data.seek(0)
+            except OSError:
+                pass
+        while True:
+            chunk = data.read(size)
+            if not chunk:
+                break
+            if isinstance(chunk, str):
+                chunk = chunk.encode("utf-8")
+            yield chunk
+        return
+    raise VideoOpenError("تعذر قراءة الملف المرفوع")
+
+
+def read_upload_bounded(uploaded, max_bytes: int) -> bytes:
+    """Read an upload in chunks and refuse anything past ``max_bytes``."""
+    limit = int(max_bytes)
+    size = getattr(uploaded, "size", None)
+    if size is not None and int(size) > limit:
+        raise VideoOpenError("حجم الملف أكبر من الحد المسموح")
+    buffer = bytearray()
+    for chunk in _iter_chunks(uploaded, min(_UPLOAD_CHUNK, limit + 1)):
+        buffer.extend(chunk)
+        if len(buffer) > limit:
+            raise VideoOpenError("حجم الملف أكبر من الحد المسموح")
+    return bytes(buffer)
+
+
+def _safe_stem(original_name: str) -> str:
+    stem = Path(original_name or "").stem
+    safe = "".join(character if character.isalnum() or character in "._-" else "_" for character in stem)[:40]
+    return safe or "video"
+
+
+def _unique_destination(directory: Path, stem: str, suffix: str) -> Path:
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    token = uuid.uuid4().hex[:8]
+    return directory / f"{stamp}_{token}_{stem}{suffix}"
+
+
+def _load_index(directory: Path) -> dict[str, dict]:
+    path = directory / _INDEX_NAME
+    if not path.is_file():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    cleaned: dict[str, dict] = {}
+    for key, value in payload.items():
+        if isinstance(value, dict) and value.get("name"):
+            cleaned[str(key)] = {"name": str(value["name"]), "size": int(value.get("size") or 0)}
+    return cleaned
+
+
+def _write_index(directory: Path, index: dict[str, dict]) -> None:
+    path = directory / _INDEX_NAME
+    temporary = directory / f".{_INDEX_NAME}.{uuid.uuid4().hex}.tmp"
+    temporary.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+    os.replace(temporary, path)
 
 
 def is_allowed_video_name(name: str) -> bool:
     return Path(name).suffix.lower() in ALLOWED_VIDEO_EXTENSIONS
 
 
-def save_upload(data: bytes, original_name: str, directory: Path) -> Path:
-    """Store an uploaded video under a sanitized file name."""
-    if not data:
-        raise VideoOpenError("الملف المرفوع فارغ")
-    suffix = Path(original_name).suffix.lower()
+def save_upload(data, original_name: str, directory: Path, *, chunk_size: int = _UPLOAD_CHUNK) -> Path:
+    """Stream an uploaded video to disk and reuse a file with the same bytes.
+
+    The upload is hashed while it is written, so a 1 GB file is not held in
+    memory twice. Identical content returns the existing path. New files get
+    a microsecond timestamp and a random suffix so two saves in the same
+    second cannot overwrite each other.
+    """
+    suffix = Path(original_name or "").suffix.lower()
     if suffix not in ALLOWED_VIDEO_EXTENSIONS:
         raise VideoOpenError("صيغة غير مدعومة. الصيغ المسموحة هي MP4 و AVI و MOV")
     directory.mkdir(parents=True, exist_ok=True)
-    stem = Path(original_name).stem
-    safe = "".join(character if character.isalnum() or character in "._-" else "_" for character in stem)[:40]
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    destination = directory / f"{stamp}_{safe or 'video'}{suffix}"
-    destination.write_bytes(data)
+    stem = _safe_stem(original_name)
+    temp_path = directory / f".{uuid.uuid4().hex}.partial"
+    digest = hashlib.sha256()
+    total = 0
+    try:
+        with temp_path.open("wb") as handle:
+            for chunk in _iter_chunks(data, chunk_size):
+                if not isinstance(chunk, (bytes, bytearray)):
+                    raise VideoOpenError("تعذر قراءة الملف المرفوع")
+                payload = bytes(chunk)
+                total += len(payload)
+                digest.update(payload)
+                handle.write(payload)
+        if total <= 0:
+            raise VideoOpenError("الملف المرفوع فارغ")
+        file_hash = digest.hexdigest()
+        with _SAVE_LOCK:
+            index = _load_index(directory)
+            existing = index.get(file_hash)
+            if existing:
+                current = (directory / existing["name"]).resolve()
+                try:
+                    inside = current.is_relative_to(directory.resolve())
+                except (OSError, ValueError):
+                    inside = False
+                if inside and current.is_file() and current.stat().st_size == total == int(existing.get("size") or -1):
+                    temp_path.unlink(missing_ok=True)
+                    return current
+            destination = _unique_destination(directory, stem, suffix)
+            os.replace(temp_path, destination)
+            index[file_hash] = {"name": destination.name, "size": total}
+            _write_index(directory, index)
+    except VideoOpenError:
+        temp_path.unlink(missing_ok=True)
+        raise
+    except OSError as exc:
+        temp_path.unlink(missing_ok=True)
+        raise VideoOpenError("تعذر حفظ الملف المرفوع") from exc
+    enforce_directory_cap(
+        directory,
+        max_bytes=UPLOADS_MAX_BYTES if directory.resolve() == UPLOADS_DIR.resolve() else max(total, UPLOADS_MAX_BYTES),
+        max_age_seconds=STORAGE_MAX_AGE_SECONDS,
+        protected={destination.resolve()},
+    )
     return destination
 
 
@@ -199,10 +368,22 @@ def open_webcam(index: int) -> cv2.VideoCapture:
 
 
 def open_ip_camera(url: str) -> cv2.VideoCapture:
-    """Open an HTTP or RTSP stream. The phone must expose a camera URL."""
+    """Open an HTTP or RTSP stream. The phone must expose a camera URL.
+
+    FFmpeg options are process-wide, so concurrent sessions take a lock and
+    restore the previous value as soon as the capture has been created.
+    """
     stream = validate_stream_url(url)
-    os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;7000000|max_delay;500000"
-    capture = cv2.VideoCapture(stream, cv2.CAP_FFMPEG)
+    with _CAPTURE_LOCK:
+        previous = os.environ.get("OPENCV_FFMPEG_CAPTURE_OPTIONS")
+        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = _FFMPEG_OPTIONS
+        try:
+            capture = cv2.VideoCapture(stream, cv2.CAP_FFMPEG)
+        finally:
+            if previous is None:
+                os.environ.pop("OPENCV_FFMPEG_CAPTURE_OPTIONS", None)
+            else:
+                os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = previous
     if not capture.isOpened():
         capture.release()
         raise CameraError(
@@ -258,13 +439,24 @@ def open_writer(path: Path, fps: float, width: int, height: int) -> tuple[cv2.Vi
         ("XVID", path.with_suffix(".avi")),
     ]
     for codec, destination in candidates:
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        writer = cv2.VideoWriter(str(destination), cv2.VideoWriter_fourcc(*codec), rate, size)
-        if writer.isOpened():
-            return writer, destination
-        writer.release()
-        if destination.exists() and destination.stat().st_size == 0:
-            destination.unlink(missing_ok=True)
+        writer = None
+        created = not destination.exists()
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            writer = cv2.VideoWriter(str(destination), cv2.VideoWriter_fourcc(*codec), rate, size)
+            if writer is not None and writer.isOpened():
+                return writer, destination
+        except cv2.error:
+            logger.debug("video codec %s is unavailable", codec, exc_info=True)
+        finally:
+            if writer is not None and not writer.isOpened():
+                writer.release()
+                writer = None
+        if destination.exists() and (created or destination.stat().st_size == 0):
+            try:
+                destination.unlink()
+            except OSError:
+                logger.debug("could not remove a partial video file", exc_info=True)
     raise VideoOpenError("تعذر إنشاء ملف الفيديو الناتج على هذا الجهاز")
 
 
@@ -274,7 +466,7 @@ class StreamProcessor:
     def __init__(self, source, settings: dict, source_type: str, detector=None) -> None:
         ensure_dirs()
         self.source = source
-        self.settings = settings
+        self.settings = copy.deepcopy(dict(settings))
         self.source_type = source_type
         self._detector = detector
         self.meta: VideoMetadata | None = None
@@ -299,20 +491,39 @@ class StreamProcessor:
         self.counts_csv: Path | None = None
         self.snapshot_path: Path | None = None
         self.heatmap_path: Path | None = None
-        self.stride = max(1, int(settings.get("frame_stride", 1)))
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self._stamp = stamp
+        self.stride = max(1, int(self.settings.get("frame_stride", 1)))
+        self._stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f") + "_" + uuid.uuid4().hex[:8]
         self.source_name = self._source_label()
-        self._open_capture()
-        self.detections_csv = CSV_DIR / f"detections_{stamp}.csv"
-        self.csv_file = open(self.detections_csv, "w", newline="", encoding="utf-8-sig")
-        self.csv_writer = csv.DictWriter(self.csv_file, fieldnames=DETECTION_CSV_FIELDS, extrasaction="ignore")
-        self.csv_writer.writeheader()
+        from modules.detector import resolve_model_path
+
+        self.settings["model_path"] = str(resolve_model_path(self.settings.get("model_path")))
+        try:
+            self._open_capture()
+            self.detections_csv = CSV_DIR / f"detections_{self._stamp}.csv"
+            self.csv_file = open(self.detections_csv, "w", newline="", encoding="utf-8-sig")
+            self.csv_writer = csv.DictWriter(self.csv_file, fieldnames=DETECTION_CSV_FIELDS, extrasaction="ignore")
+            self.csv_writer.writeheader()
+        except Exception:
+            self.close()
+            self._discard_partial_outputs()
+            raise
+
+    def _discard_partial_outputs(self) -> None:
+        for path in (self.detections_csv, self.output_video, self.counts_csv, self.snapshot_path, self.heatmap_path):
+            if path is None:
+                continue
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:
+                logger.debug("could not remove a partial output", exc_info=True)
 
     def _source_label(self) -> str:
         if self.source_type == "webcam":
             return f"webcam:{self.source}"
-        return str(self.source)
+        text = str(self.source)
+        if self.source_type == "ip" or "://" in text:
+            return redact_stream_url(text)
+        return text
 
     def _open_capture(self) -> None:
         if self.source_type == "file":
@@ -336,7 +547,7 @@ class StreamProcessor:
             self.status = "running"
 
     def _ensure_pipeline(self, frame: np.ndarray) -> None:
-        if self.pipeline is not None:
+        if self.pipeline is not None and self.writer is not None:
             return
         height, width = frame.shape[:2]
         fps = 0.0
@@ -350,7 +561,7 @@ class StreamProcessor:
             from modules.detector import get_detector
 
             self._detector = get_detector(str(self.settings.get("model_path", "yolo11n.pt")))
-        self.pipeline = FramePipeline(
+        pipeline = FramePipeline(
             settings=self.settings,
             fps=fps,
             width=width,
@@ -359,12 +570,19 @@ class StreamProcessor:
             detector=self._detector,
         )
         output_fps = fps / float(self.stride)
-        self.writer, self.output_video = open_writer(
-            VIDEOS_DIR / f"processed_{self._stamp}.mp4",
-            output_fps,
-            width,
-            height,
-        )
+        try:
+            writer, output_video = open_writer(
+                VIDEOS_DIR / f"processed_{self._stamp}.mp4",
+                output_fps,
+                width,
+                height,
+            )
+        except Exception:
+            self.writer = None
+            raise
+        self.pipeline = pipeline
+        self.writer = writer
+        self.output_video = output_video
 
     def process_chunk(self, frames_to_read: int = 3) -> bool:
         """Process a small batch. Returns True when the stream has ended."""
@@ -374,6 +592,7 @@ class StreamProcessor:
         target = max(1, int(frames_to_read)) * self.stride
         reads = 0
         reached_end = False
+        first_processed = True
         try:
             while reads < target and self.status == "running":
                 ok, frame = self.cap.read()
@@ -386,11 +605,14 @@ class StreamProcessor:
                     continue
                 self._ensure_pipeline(frame)
                 started = time.perf_counter()
+                live = self.source_type != "file"
                 packet = self.pipeline.process_frame(
                     frame,
                     self.frame_idx,
-                    wall_time=time.perf_counter(),
+                    wall_time=time.perf_counter() if live else None,
+                    collapse_stall=first_processed and live,
                 )
+                first_processed = False
                 self.compute_time += time.perf_counter() - started
                 self.processed += 1
                 annotated = packet.annotated
@@ -416,9 +638,12 @@ class StreamProcessor:
                 self.status = "finished"
         return self.status == "finished"
 
-    def live_stats(self) -> dict:
+    def live_stats(self, *, include_history: bool = True) -> dict:
         """Statistics measured so far. Counts stay at zero until objects are seen."""
-        data = self.pipeline.snapshot() if self.pipeline is not None else _empty_stats()
+        if self.pipeline is not None:
+            data = self.pipeline.snapshot(include_history=include_history)
+        else:
+            data = _empty_stats()
         active = self.active_time
         data.update(
             {
@@ -449,13 +674,11 @@ class StreamProcessor:
 
     def build_result(self) -> dict:
         """Finalize files and return a plain result dictionary."""
-        import copy
-
         if self.status == "running":
             self.status = "finished"
         self._release_writer()
         self._release_csv()
-        result = self.live_stats()
+        result = self.live_stats(include_history=True)
         result["finished_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         result["settings"] = copy.deepcopy(dict(self.settings))
         result["error"] = self.error
@@ -470,7 +693,6 @@ class StreamProcessor:
                 self.heatmap_path = HEATMAPS_DIR / f"heatmap_{self._stamp}.jpg"
                 cv2.imwrite(str(self.heatmap_path), heat, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
                 result["heatmap_png"] = str(self.heatmap_path)
-            result["heatmap"] = self.pipeline.heatmap.acc.copy()
         from modules.report_generator import write_counts_csv
 
         self.counts_csv = CSV_DIR / f"counts_{self._stamp}.csv"
@@ -500,9 +722,79 @@ class StreamProcessor:
 
     def __del__(self) -> None:
         try:
-            self.close()
-        except Exception:
+            if getattr(self, "cap", None) is not None or getattr(self, "writer", None) is not None or getattr(self, "csv_file", None) is not None:
+                self.close()
+        except (OSError, RuntimeError, ValueError, cv2.error, AttributeError):
             logger.debug("processor cleanup failed", exc_info=True)
+
+
+def enforce_directory_cap(
+    root: Path,
+    *,
+    max_bytes: int,
+    max_age_seconds: float | None = None,
+    protected: set[Path] | None = None,
+) -> list[Path]:
+    """Delete old files under ``root`` until the cap is met.
+
+    ``.gitkeep``, hidden index files, protected paths, and files written in
+    the last two minutes are left in place.
+    """
+    if not root.exists():
+        return []
+    protected_resolved = {path.resolve() for path in (protected or set())}
+    now = time.time()
+    files: list[tuple[float, int, Path]] = []
+    total = 0
+    for path in root.rglob("*"):
+        if not path.is_file() or path.name == ".gitkeep" or path.name.startswith("."):
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        total += stat.st_size
+        files.append((stat.st_mtime, stat.st_size, path))
+    files.sort()
+    removed: list[Path] = []
+    for mtime, size, path in files:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if resolved in protected_resolved or now - mtime < _RETENTION_GRACE_SECONDS:
+            continue
+        too_old = max_age_seconds is not None and (now - mtime) > max_age_seconds
+        if not too_old and total <= max_bytes:
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            logger.debug("could not delete %s during retention", path, exc_info=True)
+            continue
+        removed.append(path)
+        total -= size
+    return removed
+
+
+def enforce_storage_limits(protected: set[Path] | None = None) -> list[Path]:
+    """Apply the configured caps to uploads, outputs, and reports."""
+    kept = set(protected or set())
+    removed: list[Path] = []
+    for root, limit in (
+        (UPLOADS_DIR, UPLOADS_MAX_BYTES),
+        (OUTPUTS_DIR, OUTPUTS_MAX_BYTES),
+        (REPORTS_DIR, REPORTS_MAX_BYTES),
+    ):
+        removed.extend(
+            enforce_directory_cap(
+                root,
+                max_bytes=limit,
+                max_age_seconds=STORAGE_MAX_AGE_SECONDS,
+                protected=kept,
+            )
+        )
+    return removed
 
 
 def _empty_stats() -> dict:

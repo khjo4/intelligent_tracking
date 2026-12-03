@@ -17,15 +17,39 @@ FONT_CANDIDATES = (
     Path(r"C:\Windows\Fonts\tahoma.ttf"),
     Path(r"C:\Windows\Fonts\arial.ttf"),
     Path(r"C:\Windows\Fonts\segoeui.ttf"),
+    Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/noto/NotoKufiArabic-Regular.ttf"),
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+    Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/freefont/FreeSans.ttf"),
 )
 
 
 def arabic_font_path() -> str | None:
-    """Return the first installed font file that can render Arabic text."""
-    for path in FONT_CANDIDATES:
-        if path.is_file():
-            return str(path)
+    """Return the first installed font file that can be opened.
+
+    Missing fonts and unreadable files are skipped so Linux images and
+    machines without the Windows font directory keep working.
+    """
+    return _find_font(tuple(str(path) for path in FONT_CANDIDATES))
+
+
+@lru_cache(maxsize=4)
+def _find_font(candidates: tuple[str, ...]) -> str | None:
+    try:
+        from PIL import ImageFont
+    except ImportError:
+        return None
+    for raw in candidates:
+        path = Path(raw)
+        try:
+            if not path.is_file() or path.stat().st_size <= 0:
+                continue
+            ImageFont.truetype(str(path), size=12)
+        except (OSError, ValueError):
+            continue
+        return str(path)
     return None
 
 
@@ -36,10 +60,15 @@ def shape_arabic(text: str) -> str:
     value = str(text)
     if not value:
         return ""
-    import arabic_reshaper
-    from bidi.algorithm import get_display
-
-    return get_display(arabic_reshaper.reshape(value))
+    try:
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+    except ImportError:
+        return value
+    try:
+        return get_display(arabic_reshaper.reshape(value))
+    except (UnicodeError, ValueError, AttributeError, TypeError):
+        return value
 
 
 @lru_cache(maxsize=8)
@@ -58,20 +87,23 @@ def draw_hud(frame_bgr: np.ndarray, lines: list[str], font_size: int = 22) -> np
     font_path = arabic_font_path()
     if not font_path or not lines:
         return frame_bgr
-    from PIL import Image, ImageDraw
+    try:
+        from PIL import Image, ImageDraw
 
-    rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-    image = Image.fromarray(rgb)
-    draw = ImageDraw.Draw(image)
-    font = _font(int(font_size), font_path)
-    y = 12
-    for line in lines:
-        shaped = shape_arabic(line)
-        bbox = draw.textbbox((0, 0), shaped, font=font)
-        width = bbox[2] - bbox[0]
-        height = bbox[3] - bbox[1]
-        x = max(8, image.width - width - 16)
-        draw.rectangle((x - 8, y - 4, x + width + 8, y + height + 10), fill=(10, 16, 32))
-        draw.text((x, y), shaped, font=font, fill=(255, 255, 255))
-        y += height + 16
-    return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        image = Image.fromarray(rgb)
+        draw = ImageDraw.Draw(image)
+        font = _font(int(font_size), font_path)
+        y = 12
+        for line in lines:
+            shaped = shape_arabic(line)
+            bbox = draw.textbbox((0, 0), shaped, font=font)
+            width = bbox[2] - bbox[0]
+            height = bbox[3] - bbox[1]
+            x = max(8, image.width - width - 16)
+            draw.rectangle((x - 8, y - 4, x + width + 8, y + height + 10), fill=(10, 16, 32))
+            draw.text((x, y), shaped, font=font, fill=(255, 255, 255))
+            y += height + 16
+        return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+    except (ImportError, OSError, ValueError, TypeError):
+        return frame_bgr

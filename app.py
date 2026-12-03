@@ -7,6 +7,7 @@ import logging
 import streamlit as st
 
 from config import ensure_dirs
+from modules.video_processor import enforce_storage_limits
 from ui.jobs import get_job
 from ui.navigation import build_pages
 from ui.runner import finalize_job
@@ -15,6 +16,7 @@ from ui.theme import inject_css, render_brand_header
 
 logging.basicConfig(level=logging.INFO)
 ensure_dirs()
+enforce_storage_limits()
 
 st.set_page_config(
     page_title="نظام ذكي لكشف وتتبع الأجسام",

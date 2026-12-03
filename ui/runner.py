@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 
 import streamlit as st
@@ -33,12 +34,13 @@ def finalize_job(job) -> dict | None:
 def _fail(job, exc: Exception) -> None:
     logger.exception("processing stopped")
     message = str(exc)
+    st.session_state.result_error = message
     if getattr(job, "processed", 0) > 0:
         try:
             result = job.build_result()
             result["error"] = message
             st.session_state.result = result
-        except Exception:
+        except (OSError, RuntimeError, ValueError, TypeError):
             logger.exception("partial result failed")
         st.warning(f"توقفت المعالجة بعد حفظ ما تم قياسه. {message}")
     else:
@@ -46,9 +48,14 @@ def _fail(job, exc: Exception) -> None:
     clear_job()
 
 
+def isolated_settings(settings: dict) -> dict:
+    """Copy the settings that must stay fixed for the life of a job."""
+    return copy.deepcopy(dict(settings))
+
+
 def render_monitor(job) -> None:
     """Show the latest frame and the running measurements."""
-    stats = job.live_stats()
+    stats = job.live_stats(include_history=False)
     total = int(stats.get("total_frames") or 0)
     if total > 0:
         st.progress(min(1.0, job.frame_idx / total), text=f"الإطار {job.frame_idx} من {total}")
@@ -95,13 +102,15 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
         st.rerun()
     if start:
         try:
-            processor = StreamProcessor(source, st.session_state.settings, expected_type)
+            processor = StreamProcessor(source, isolated_settings(st.session_state.settings), expected_type)
             set_job(processor)
-        except AppError as exc:
-            st.error(str(exc))
         except Exception as exc:
-            logger.exception("failed to start")
-            st.error(f"تعذر بدء المعالجة: {exc}")
+            st.session_state.result_error = str(exc)
+            if isinstance(exc, AppError):
+                st.error(str(exc))
+            else:
+                logger.exception("failed to start")
+                st.error(f"تعذر بدء المعالجة: {exc}")
         else:
             st.rerun()
 
@@ -122,13 +131,10 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
         return
 
     if job.status == "running":
-        chunk = max(1, int(st.session_state.settings.get("chunk_size", 3)))
+        chunk = max(1, int(job.settings.get("chunk_size", 3)))
         try:
             with st.spinner("جاري معالجة دفعة من الإطارات..."):
                 finished = job.process_chunk(chunk)
-        except AppError as exc:
-            _fail(job, exc)
-            return
         except Exception as exc:
             _fail(job, exc)
             return

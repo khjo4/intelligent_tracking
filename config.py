@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -16,8 +17,39 @@ ASSETS_DIR = PROJECT_ROOT / "assets"
 MODELS_DIR = PROJECT_ROOT / "models"
 
 DEFAULT_MODEL_PATH = str(MODELS_DIR / "yolo11n.pt")
+# Official YOLO11 detection checkpoints. Anything else is rejected so the UI
+# cannot point YOLO at an arbitrary pickle on disk.
+ALLOWED_MODEL_NAMES: tuple[str, ...] = (
+    "yolo11n.pt",
+    "yolo11s.pt",
+    "yolo11m.pt",
+    "yolo11l.pt",
+    "yolo11x.pt",
+)
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov"}
 ALLOWED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+IMAGE_UPLOAD_MAX_BYTES = 32 * 1024 * 1024
+
+
+def _env_int(name: str, default: int) -> int:
+    """Read a positive integer from the environment, otherwise use ``default``."""
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        value = int(str(raw).strip())
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# Retention caps are configurable so long runs do not fill the disk.
+# Files currently held by a processor are never deleted to satisfy a cap.
+UPLOADS_MAX_BYTES = _env_int("IT_UPLOADS_MAX_BYTES", 1024 ** 3)
+OUTPUTS_MAX_BYTES = _env_int("IT_OUTPUTS_MAX_BYTES", 2 * 1024 ** 3)
+REPORTS_MAX_BYTES = _env_int("IT_REPORTS_MAX_BYTES", 512 * 1024 ** 2)
+STORAGE_MAX_AGE_SECONDS = _env_int("IT_STORAGE_MAX_AGE_DAYS", 14) * 24 * 60 * 60
+JOB_IDLE_TTL_SECONDS = _env_int("IT_JOB_IDLE_TTL_SECONDS", 900)
 
 # Official Ultralytics / COCO class order used by YOLO11 detection models.
 COCO_CLASS_NAMES: list[str] = [
@@ -152,8 +184,10 @@ DETECTION_CSV_FIELDS = [
 ]
 
 # Optional demo clip from Intel's public sample-videos repository.
+# Pinned commit so the demo clip cannot change out from under the app.
 SAMPLE_TRAFFIC_URL = (
-    "https://github.com/intel-iot-devkit/sample-videos/raw/master/"
+    "https://github.com/intel-iot-devkit/sample-videos/raw/"
+    "57978890822836f2b4743852f04f62fc511757e4/"
     "person-bicycle-car-detection.mp4"
 )
 SAMPLE_TRAFFIC_PATH = ASSETS_DIR / "sample_traffic.mp4"

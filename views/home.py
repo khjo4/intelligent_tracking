@@ -113,7 +113,7 @@ def _render_results() -> None:
     if job is not None and job.processed > 0:
         st.markdown("### نتائج المعالجة الحالية")
         st.caption("نتائج أولية. أكمل المعالجة من صفحة الفيديو أو الكاميرا.", text_alignment="right")
-        data = job.live_stats()
+        data = job.live_stats(include_history=False)
         render_metrics(data)
         render_details(data)
     elif result and result.get("has_analysis"):

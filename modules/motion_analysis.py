@@ -48,19 +48,44 @@ def segments_intersect(p1: Point, p2: Point, q1: Point, q2: Point, eps: float = 
     return o1 * o2 < -eps and o3 * o4 < -eps
 
 
+def _point_on_segment(point: Point, start: Point, end: Point, eps: float = 1e-6) -> bool:
+    """Return True when ``point`` lies on the finite segment from ``start`` to ``end``."""
+    cross = (end[0] - start[0]) * (point[1] - start[1]) - (end[1] - start[1]) * (point[0] - start[0])
+    if abs(cross) > eps:
+        return False
+    dx = end[0] - start[0]
+    dy = end[1] - start[1]
+    dot = (point[0] - start[0]) * dx + (point[1] - start[1]) * dy
+    if dot < -eps:
+        return False
+    length_sq = dx * dx + dy * dy
+    if length_sq <= eps:
+        return math.hypot(point[0] - start[0], point[1] - start[1]) <= eps
+    return dot <= length_sq + eps
+
+
+def _motion_direction(previous: Point, current: Point) -> str | None:
+    direction = estimate_direction([previous, current], min_displacement=1e-3)
+    if direction in {"unknown", "stationary"}:
+        return None
+    return direction
+
+
 def detect_line_crossing(previous: Point, current: Point, line: Line) -> str | None:
     """Return the movement direction when a segment crosses the counting line.
 
     The direction describes the object's motion (left/right/up/down), not an
-    arbitrary sign of the line equation. Returns ``None`` when the path does
-    not cross the finite line segment.
+    arbitrary sign of the line equation. A center that lands exactly on the
+    finite line, or that leaves it, counts as a crossing. Returns ``None``
+    when the path does not meet the segment.
     """
-    if not segments_intersect(previous, current, line[0], line[1]):
-        return None
-    direction = estimate_direction([previous, current], min_displacement=0.5)
-    if direction in {"unknown", "stationary"}:
-        return None
-    return direction
+    if segments_intersect(previous, current, line[0], line[1]):
+        return _motion_direction(previous, current)
+    current_on = _point_on_segment(current, line[0], line[1])
+    previous_on = _point_on_segment(previous, line[0], line[1])
+    if current_on != previous_on:
+        return _motion_direction(previous, current)
+    return None
 
 
 def path_speed_px_per_sec(points: list[Point] | deque, times: list[float] | deque) -> float:
@@ -92,16 +117,27 @@ def speed_kmh(px_per_sec: float, meters_per_pixel: float) -> float | None:
 class MotionAnalyzer:
     """Track trajectories, directions, speeds, and virtual-line crossings."""
 
-    def __init__(self, trail_length: int = 60, max_events: int = 2000) -> None:
+    def __init__(
+        self,
+        trail_length: int = 60,
+        max_events: int = 2000,
+        max_active_tracks: int = 4096,
+        idle_frames: int = 1200,
+    ) -> None:
         self.trails: dict[int, deque] = defaultdict(lambda: deque(maxlen=trail_length))
         self.times: dict[int, deque] = defaultdict(lambda: deque(maxlen=trail_length))
         self.first_center: dict[int, Point] = {}
         self.last_center: dict[int, Point] = {}
         self.track_class: dict[int, str] = {}
+        self.last_frame: dict[int, int] = {}
         self.crossed: set[tuple[int, str]] = set()
         self.crossing_counts: dict[str, int] = defaultdict(int)
         self.crossing_events: list[dict] = []
+        self._final_directions: dict[str, int] = defaultdict(int)
         self.max_events = int(max_events)
+        self.max_active_tracks = max(1, int(max_active_tracks))
+        self.idle_frames = max(1, int(idle_frames))
+        self._updates = 0
 
     def update(
         self,
@@ -122,6 +158,7 @@ class MotionAnalyzer:
         self.trails[track_id].append(center)
         self.times[track_id].append(float(timestamp))
         self.last_center[track_id] = center
+        self.last_frame[track_id] = int(frame_idx)
         direction = current_direction(self.trails[track_id])
         crossing = None
         if line is not None and previous is not None:
@@ -141,14 +178,53 @@ class MotionAnalyzer:
                             "direction": crossed,
                         }
                     )
+        self._updates += 1
+        if self._updates % 60 == 0 or len(self.first_center) > self.max_active_tracks:
+            self.prune(int(frame_idx))
         return direction, crossing
+
+    def prune(self, frame_idx: int) -> None:
+        """Drop idle trajectories after their overall direction has been recorded."""
+        stale = [
+            track_id
+            for track_id, seen in self.last_frame.items()
+            if int(frame_idx) - int(seen) > self.idle_frames
+        ]
+        already = set(stale)
+        active_after = len(self.first_center) - len(already)
+        if active_after > self.max_active_tracks:
+            ordered = sorted(
+                (track_id for track_id in self.last_frame if track_id not in already),
+                key=lambda track_id: self.last_frame[track_id],
+            )
+            for track_id in ordered:
+                stale.append(track_id)
+                active_after -= 1
+                if active_after <= self.max_active_tracks:
+                    break
+        for track_id in stale:
+            self._finalize_track(track_id)
+
+    def _finalize_track(self, track_id: int) -> None:
+        first = self.first_center.get(track_id)
+        if first is not None:
+            last = self.last_center.get(track_id, first)
+            self._final_directions[estimate_direction([first, last])] += 1
+        self.trails.pop(track_id, None)
+        self.times.pop(track_id, None)
+        self.first_center.pop(track_id, None)
+        self.last_center.pop(track_id, None)
+        self.track_class.pop(track_id, None)
+        self.last_frame.pop(track_id, None)
+        if self.crossed:
+            self.crossed = {key for key in self.crossed if key[0] != track_id}
 
     def speed_px(self, track_id: int) -> float:
         return path_speed_px_per_sec(self.trails.get(track_id, []), self.times.get(track_id, []))
 
     def direction_counts(self) -> dict[str, int]:
         """Count each track once by its overall displacement."""
-        counts: dict[str, int] = defaultdict(int)
+        counts: dict[str, int] = defaultdict(int, self._final_directions)
         for track_id, first in self.first_center.items():
             last = self.last_center.get(track_id, first)
             counts[estimate_direction([first, last])] += 1

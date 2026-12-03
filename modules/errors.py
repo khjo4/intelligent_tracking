@@ -13,6 +13,10 @@ class ModelLoadError(AppError):
     """Raised when the detection model cannot be loaded."""
 
 
+class ModelPathError(AppError):
+    """Raised when a model path is outside the allowed model directory."""
+
+
 class CameraError(AppError):
     """Raised when a webcam or IP camera cannot be used."""
 

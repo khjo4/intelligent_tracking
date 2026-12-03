@@ -62,7 +62,9 @@ def _font_properties():
     if not path:
         return None
     font_manager.fontManager.addfont(path)
-    return font_manager.FontProperties(fname=path)
+    # Arabic faces often omit Latin punctuation. Fall back to DejaVu for those glyphs.
+    name = font_manager.FontProperties(fname=path).get_name()
+    return font_manager.FontProperties(family=[name, "DejaVu Sans", "sans-serif"])
 
 
 def _style_axis(axis, prop) -> None:

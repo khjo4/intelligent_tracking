@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -9,6 +11,10 @@ import cv2
 import numpy as np
 
 from config import SAMPLE_TRAFFIC_PATH, SAMPLE_TRAFFIC_URL
+
+MAX_SAMPLE_BYTES = 80_000_000
+MIN_SAMPLE_BYTES = 100_000
+_CHUNK_BYTES = 64 * 1024
 
 
 def generate_motion_sample(
@@ -53,20 +59,61 @@ def generate_motion_sample(
 
 
 def download_traffic_sample(destination: Path | None = None, timeout: int = 60) -> Path:
-    """Download the public Intel sample clip used only as a real-object demo."""
+    """Download the public Intel sample clip used only as a real-object demo.
+
+    The body is streamed and discarded as soon as it exceeds the size cap,
+    so a hostile or unexpected response is not buffered in memory.
+    """
     target = Path(destination or SAMPLE_TRAFFIC_PATH)
     target.parent.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(SAMPLE_TRAFFIC_URL, headers={"User-Agent": "intelligent-tracking-coursework"})
+    partial = target.with_suffix(target.suffix + ".part")
+    request = urllib.request.Request(
+        SAMPLE_TRAFFIC_URL,
+        headers={"User-Agent": "intelligent-tracking-coursework"},
+    )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = response.read()
-    except Exception as exc:
+            _stream_sample(response, partial)
+        os.replace(partial, target)
+    except RuntimeError:
+        partial.unlink(missing_ok=True)
+        raise
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        partial.unlink(missing_ok=True)
         raise RuntimeError(
             "تعذر تنزيل الفيديو النموذجي. تحقق من الإنترنت أو ارفع فيديوك الخاص."
         ) from exc
-    if len(payload) < 100_000 or payload.lstrip()[:1] == b"<":
-        raise RuntimeError("الملف المنزل ليس فيديو صالحاً")
-    if len(payload) > 80_000_000:
-        raise RuntimeError("حجم الفيديو النموذجي أكبر من المتوقع وتم إلغاء الحفظ")
-    target.write_bytes(payload)
     return target
+
+
+def _stream_sample(response, partial: Path) -> None:
+    length = response.headers.get("Content-Length") if getattr(response, "headers", None) else None
+    if length:
+        try:
+            announced = int(length)
+        except ValueError as exc:
+            raise RuntimeError("تعذر قراءة حجم الفيديو النموذجي") from exc
+        if announced > MAX_SAMPLE_BYTES:
+            raise RuntimeError("حجم الفيديو النموذجي أكبر من المتوقع وتم إلغاء الحفظ")
+    written = 0
+    first = b""
+    try:
+        with partial.open("wb") as handle:
+            while True:
+                chunk = response.read(_CHUNK_BYTES)
+                if not chunk:
+                    break
+                if not first:
+                    first = chunk[:16]
+                    if first.lstrip()[:1] == b"<":
+                        raise RuntimeError("الملف المنزل ليس فيديو صالحاً")
+                written += len(chunk)
+                if written > MAX_SAMPLE_BYTES:
+                    raise RuntimeError("حجم الفيديو النموذجي أكبر من المتوقع وتم إلغاء الحفظ")
+                handle.write(chunk)
+    except RuntimeError:
+        partial.unlink(missing_ok=True)
+        raise
+    if written < MIN_SAMPLE_BYTES:
+        partial.unlink(missing_ok=True)
+        raise RuntimeError("الملف المنزل ليس فيديو صالحاً")
