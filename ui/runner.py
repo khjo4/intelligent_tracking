@@ -61,23 +61,104 @@ def isolated_settings(settings: dict) -> dict:
     return copy.deepcopy(dict(settings))
 
 
+def frame_layout(has_annotated: bool, has_mask: bool, has_flow: bool) -> str:
+    """``full`` for one frame, ``split`` when a mask or flow view sits beside it."""
+    if not has_annotated and not has_mask and not has_flow:
+        return "empty"
+    if has_annotated and (has_mask or has_flow):
+        return "split"
+    return "full"
+
+
+def hide_source_preview(job) -> bool:
+    """Hide the raw file preview while that file is the active job."""
+    return (
+        job is not None
+        and getattr(job, "source_type", None) == "file"
+        and getattr(job, "status", None) in {"running", "paused"}
+    )
+
+
+def advance_live_chunk(job, steps: int, on_frame) -> bool:
+    """Process one frame at a time and refresh ``on_frame`` after each step.
+
+    Returns True when the stream has finished. Pause and Stop are read on the
+    next script run, so the caller reruns after this chunk.
+    """
+    finished = False
+    for _ in range(max(1, int(steps))):
+        if getattr(job, "status", None) != "running":
+            break
+        finished = bool(job.process_chunk(1))
+        on_frame(job)
+        if finished:
+            break
+    return finished or getattr(job, "status", None) == "finished"
+
+
+def paint_then_advance(job, steps: int, paint) -> bool:
+    """Draw the frame already in memory before stepping, then advance.
+
+    A rerun would otherwise leave the video blank until the next chunk ended.
+    """
+    if getattr(job, "last_annotated", None) is not None:
+        paint(job)
+    return advance_live_chunk(job, steps, paint)
+
+
+class LiveMonitor:
+    """Placeholders that stay on the page and are replaced in place."""
+
+    def __init__(self) -> None:
+        self.progress = st.empty()
+        self.frames = st.empty()
+        self.metrics = st.empty()
+
+    def paint(self, job) -> None:
+        stats = job.live_stats(include_history=False)
+        total = int(stats.get("total_frames") or 0)
+        if total > 0:
+            fraction = min(1.0, float(job.frame_idx) / float(total))
+            self.progress.progress(fraction, text=f"الإطار {job.frame_idx} من {total}")
+        else:
+            self.progress.caption(f"إطارات تمت معالجتها: {job.processed}")
+        self._paint_frames(job)
+        with self.metrics.container():
+            render_metrics(stats)
+            render_details(stats)
+
+    def _paint_frames(self, job) -> None:
+        annotated = job.last_annotated
+        mask = job.last_mask
+        flow = job.last_flow
+        layout = frame_layout(annotated is not None, mask is not None, flow is not None)
+        if layout == "empty":
+            self.frames.empty()
+            return
+        with self.frames.container():
+            if layout == "full":
+                _show_single_frame(annotated, mask, flow)
+                return
+            left, right = st.columns(2)
+            left.image(bgr_to_rgb(annotated), caption="الإطار المعالج", use_container_width=True)
+            if mask is not None:
+                right.image(mask, caption="قناع المقدمة", use_container_width=True)
+            else:
+                right.image(bgr_to_rgb(flow), caption="التدفق البصري", use_container_width=True)
+
+
+def _show_single_frame(annotated, mask, flow) -> None:
+    if annotated is not None:
+        st.image(bgr_to_rgb(annotated), caption="الإطار المعالج", use_container_width=True)
+    elif mask is not None:
+        st.image(mask, caption="قناع المقدمة", use_container_width=True)
+    elif flow is not None:
+        st.image(bgr_to_rgb(flow), caption="التدفق البصري", use_container_width=True)
+
+
 def render_monitor(job) -> None:
-    """Show the latest frame and the running measurements."""
-    stats = job.live_stats(include_history=False)
-    total = int(stats.get("total_frames") or 0)
-    if total > 0:
-        st.progress(min(1.0, job.frame_idx / total), text=f"الإطار {job.frame_idx} من {total}")
-    else:
-        st.caption(f"إطارات تمت معالجتها: {job.processed}")
-    render_metrics(stats)
-    render_details(stats)
-    columns = st.columns(2)
-    if job.last_annotated is not None:
-        columns[0].image(bgr_to_rgb(job.last_annotated), caption="الإطار المعالج", use_container_width=True)
-    if job.last_mask is not None:
-        columns[1].image(job.last_mask, caption="قناع المقدمة", use_container_width=True)
-    elif job.last_flow is not None:
-        columns[1].image(bgr_to_rgb(job.last_flow), caption="التدفق البصري", use_container_width=True)
+    """Show the live frame above the measurements."""
+    LiveMonitor().paint(job)
 
 
 def _open_report_button(key_prefix: str) -> None:
@@ -165,16 +246,15 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
         return
 
     if job.status == "running":
+        monitor = LiveMonitor()
         chunk = max(1, int(job.settings.get("chunk_size", 3)))
         try:
-            with st.spinner("جاري معالجة دفعة من الإطارات..."):
-                finished = job.process_chunk(chunk)
+            finished = paint_then_advance(job, chunk, monitor.paint)
         except Exception as exc:
             _fail(job, exc)
             return
         if get_job() is None:
             return
-        render_monitor(job)
         if finished:
             result = finalize_job(job)
             st.success("اكتملت المعالجة")

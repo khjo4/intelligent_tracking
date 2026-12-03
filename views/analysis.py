@@ -11,8 +11,9 @@ from modules.errors import AppError, CameraError, VideoOpenError
 from modules.sample_media import download_traffic_sample, generate_motion_sample
 from modules.video_processor import save_upload, scan_webcams, test_source, validate_stream_url
 from ui.downloads import existing_file
+from ui.jobs import get_job
 from ui.metrics_view import bgr_to_rgb
-from ui.runner import render_runner
+from ui.runner import hide_source_preview, render_runner
 from ui.session_media import get_shared_video, remember_video, render_session_bar
 from ui.settings_panel import render_settings
 from ui.theme import page_header
@@ -126,12 +127,13 @@ def _render_video_source() -> str | None:
     if not path:
         st.info("ارفع فيديو ثم اضغط بدء. نفس الملف سيظهر في مختبر المعالجة.")
     _show_metadata()
-    with st.expander("معاينة الفيديو الأصلي", expanded=False):
-        preview = existing_file(path)
-        if preview is not None:
-            st.video(str(preview))
-        else:
-            st.caption("لا يوجد فيديو للمعاينة.")
+    if not hide_source_preview(get_job()):
+        with st.expander("معاينة الفيديو الأصلي", expanded=False):
+            preview = existing_file(path)
+            if preview is not None:
+                st.video(str(preview))
+            else:
+                st.caption("لا يوجد فيديو للمعاينة.")
     return path
 
 
