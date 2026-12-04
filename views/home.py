@@ -1,14 +1,25 @@
-"""Landing page and analysis dashboard."""
+"""Landing page: status, a short result summary, and project notes."""
 
 from __future__ import annotations
 
+import html
+from pathlib import Path
+
 import streamlit as st
 
-from ui.charts import class_bar, class_pie, direction_chart, timeline_chart
+from modules.analytics import primary_metrics
+from modules.detector import coerce_model_path
+from modules.system_info import collect_runtime_info, probe_compute_status, storage_counts
 from ui.jobs import get_job
-from ui.metrics_view import render_details, render_metrics
 from ui.navigation import NAV_PAGES
-from ui.session_media import has_analysis_result, render_session_bar
+
+_SUMMARY_LABELS = (
+    "إجمالي الاكتشافات",
+    "المسارات الفريدة",
+    "الأشخاص",
+    "المركبات",
+    "عبور الخط",
+)
 
 
 def _render_landing() -> None:
@@ -74,9 +85,9 @@ def _render_landing() -> None:
     with st.container(key="landing_actions"):
         columns = st.columns(3)
         actions = [
-            (columns[0], "تحليل فيديو", "ارفع مقطعاً وابدأ تتبع الأجسام", "video", "landing_video"),
-            (columns[1], "الكاميرا", "حلّل المشهد مباشرة من الكاميرا", "camera", "landing_camera"),
-            (columns[2], "تقنيات المعالجة", "استكشف الفلاتر والحركة والصورة", "dip", "landing_dip"),
+            (columns[0], "التحليل", "فيديو أو كاميرا مباشرة", "analysis", "home_analysis"),
+            (columns[1], "التقارير", "الرسوم والتنزيل والتقرير الكامل", "reports", "home_reports"),
+            (columns[2], "مختبر المعالجة", "المرشحات ومقارنة الخوارزميات", "lab", "home_lab"),
         ]
         for column, title, caption, page_key, button_key in actions:
             with column:
@@ -85,63 +96,116 @@ def _render_landing() -> None:
                     unsafe_allow_html=True,
                 )
                 if st.button("ابدأ الآن  ←", key=button_key, use_container_width=True):
-                    page = NAV_PAGES.get(page_key)
-                    if page is not None:
-                        st.switch_page(page)
+                    _open_page(page_key)
 
-    st.markdown(
-        """
-        <section class="landing-capabilities" dir="rtl">
-          <div class="capability-heading"><div><span class="landing-section-kicker">من الرؤية إلى القرار</span><h2>كل إطار يحكي قصة</h2></div>
-            <p>أدوات مترابطة تمنحك صورة أوضح عن الأجسام وحركتها.</p>
-          </div>
-          <div class="capability-grid">
-            <article class="capability-card"><div class="capability-icon">⌗</div><span class="capability-number">01 / DETECT</span><h3>اكتشاف دقيق</h3><p>تعرّف على الأشخاص والمركبات وأجسام أخرى باستخدام YOLO.</p></article>
-            <article class="capability-card"><div class="capability-icon">↗</div><span class="capability-number">02 / TRACK</span><h3>تتبّع المسارات</h3><p>تابع حركة كل جسم بمعرّف ثابت عبر إطارات الفيديو.</p></article>
-            <article class="capability-card"><div class="capability-icon">▥</div><span class="capability-number">03 / UNDERSTAND</span><h3>حلّل النتائج</h3><p>راجع الإحصاءات والاتجاهات والتقارير في مكان واحد.</p></article>
-          </div>
-          <div class="landing-bottom-line"><span>INTELLIGENT OBJECT TRACKING</span><span>رؤية أوضح. تحليل أذكى.</span></div>
-        </section>
-        """,
-        unsafe_allow_html=True,
+
+def _open_page(page_key: str) -> None:
+    page = NAV_PAGES.get(page_key)
+    if page is not None:
+        st.switch_page(page)
+
+
+def _status_cell(label: str, value: str, note: str = "", *, missing: bool = False) -> str:
+    note_html = ""
+    if note:
+        css = "missing" if missing else ""
+        note_html = f'<em class="{css}">{html.escape(note)}</em>'
+    return (
+        "<article>"
+        f"<span>{html.escape(label)}</span>"
+        f"<strong>{html.escape(value)}</strong>"
+        f"{note_html}"
+        "</article>"
     )
 
 
-def _render_results() -> None:
+def _render_status_strip() -> None:
+    settings = st.session_state.get("settings") or {}
+    model = Path(coerce_model_path(settings.get("model_path")))
+    weights_ok = model.is_file()
+    compute = probe_compute_status()
+    counts = storage_counts()
+    cells = "".join(
+        (
+            _status_cell(
+                "النموذج",
+                model.name,
+                "الأوزان موجودة" if weights_ok else "الأوزان غير موجودة محلياً",
+                missing=not weights_ok,
+            ),
+            _status_cell("الجهاز", compute["label"], compute["detail"]),
+            _status_cell("فيديوهات محفوظة", str(counts["videos"])),
+            _status_cell("تقارير محفوظة", str(counts["reports"])),
+        )
+    )
+    st.markdown(f'<section class="status-strip" dir="rtl">{cells}</section>', unsafe_allow_html=True)
+
+
+def _summary_items(data: dict) -> list[tuple[str, str]]:
+    wanted = set(_SUMMARY_LABELS)
+    return [item for item in primary_metrics(data) if item[0] in wanted]
+
+
+def _render_summary() -> None:
+    """Key figures only. Charts and the heatmap stay on the reports page."""
     job = get_job()
     result = st.session_state.get("result")
-    if job is not None and job.processed > 0:
-        st.markdown("### نتائج المعالجة الحالية")
-        st.caption("نتائج أولية. أكمل المعالجة من صفحة الفيديو أو الكاميرا.", text_alignment="right")
+    completed = bool(result and result.get("has_analysis"))
+    if job is None and not completed:
+        return
+    data = None
+    if job is not None and int(getattr(job, "processed", 0) or 0) > 0:
         data = job.live_stats(include_history=False)
-        render_metrics(data)
-        render_details(data)
-    elif result and result.get("has_analysis"):
-        st.markdown("### آخر نتائج التحليل")
-        render_metrics(result)
-        render_details(result)
-        charts = [
-            class_bar(result),
-            class_pie(result),
-            timeline_chart(result),
-            direction_chart(result),
-        ]
-        available = [chart for chart in charts if chart is not None]
-        if not available:
-            st.caption("لا توجد بيانات كافية للرسم.", text_alignment="right")
+        title = "ملخص المعالجة الحالية"
+    elif completed:
+        data = result
+        title = "ملخص آخر تحليل"
+    else:
+        title = "معالجة جارية"
+    with st.container(border=True):
+        st.markdown(f"### {title}")
+        st.caption("الأرقام الأساسية فقط. الرسوم والخريطة الحرارية في صفحة التقارير.")
+        if data:
+            items = _summary_items(data)
+            columns = st.columns(len(items) or 1)
+            for column, (label, value) in zip(columns, items):
+                column.metric(label, value)
         else:
-            for start in range(0, len(available), 2):
-                columns = st.columns(2)
-                for column, chart in zip(columns, available[start : start + 2]):
-                    column.plotly_chart(chart, use_container_width=True)
-        heatmap = result.get("heatmap_png")
-        if heatmap:
-            st.image(heatmap, caption="الخريطة الحرارية", use_container_width=True)
+            st.caption("بدأت المعالجة ولم تُحفظ أرقام بعد.")
+        if st.button("عرض التقرير الكامل", key="home_full_report", use_container_width=True):
+            _open_page("reports")
+
+
+def _render_about() -> None:
+    st.markdown(
+        '<div class="landing-action-title" dir="rtl">حول المشروع <span>تعريف مختصر</span></div>',
+        unsafe_allow_html=True,
+    )
+    with st.container(border=True):
+        st.markdown(
+            """
+            <div class="rtl-block" dir="rtl">
+                <p>
+                    يكشف المشروع الأجسام في الفيديو باستخدام YOLO، ويتتبعها باستخدام ByteTrack،
+                    ويعرض طرق المعالجة التقليدية: المرشحات، العمليات الشكلية، طرح الخلفية،
+                    التدفق البصري، والمحيطات.
+                </p>
+                <p><b>المراجع.</b> Lucas and Kanade (1981)، Zivkovic (2004)، Farnebäck (2003)، Zhang et al. (2022) ByteTrack، و Ultralytics YOLO11 على فئات COCO.</p>
+                <p>التشغيل الافتراضي على المعالج. سرعة كم/س تقدير وتحتاج قيمة متر لكل بكسل. نصوص المربعات داخل الإطار بالإنجليزية.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        with st.expander("إصدارات المكتبات", expanded=False):
+            st.dataframe(
+                [{"المكتبة": name, "الإصدار": version} for name, version in collect_runtime_info().items()],
+                use_container_width=True,
+                hide_index=True,
+            )
 
 
 def render() -> None:
-    render_session_bar()
+    _render_summary()
+    _render_status_strip()
     _render_landing()
-    if has_analysis_result() or get_job() is not None:
-        st.markdown('<div class="landing-results-divider"></div>', unsafe_allow_html=True)
-        _render_results()
+    _render_about()

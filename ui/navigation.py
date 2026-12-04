@@ -6,51 +6,34 @@ import streamlit as st
 
 NAV_PAGES: dict = {}
 
+# url path, Arabic title, icon, default. Render functions are attached in build_pages.
+PAGE_SPECS: tuple[tuple[str, str, str, bool], ...] = (
+    ("home", "الرئيسية", ":material/dashboard:", True),
+    ("analysis", "التحليل", ":material/smart_display:", False),
+    ("reports", "التقارير", ":material/monitoring:", False),
+    ("lab", "مختبر المعالجة", ":material/tune:", False),
+)
+
 
 def build_pages() -> dict[str, list]:
-    """Create grouped sidebar pages. Call this once per script run."""
-    from views.about import render as render_about
-    from views.comparison import render as render_comparison
+    """Register the four sidebar pages. Call this once per script run."""
+    from views.analysis import render as render_analysis
     from views.home import render as render_home
-    from views.image_processing import render as render_dip
-    from views.live_camera import render as render_camera
-    from views.motion_analysis import render as render_motion
+    from views.lab import render as render_lab
     from views.reports import render as render_reports
-    from views.video_analysis import render as render_video
 
-    # Material Symbols (not emoji) so the sidebar uses one consistent icon set.
-    groups = [
-        ("", [("home", "الرئيسية", ":material/dashboard:", render_home, True)]),
-        (
-            "ابدأ التحليل",
-            [
-                ("video", "تحليل الفيديو", ":material/smart_display:", render_video, False),
-                ("camera", "الكاميرا", ":material/videocam:", render_camera, False),
-            ],
-        ),
-        (
-            "النتائج",
-            [
-                ("motion", "تحليل الحركة", ":material/route:", render_motion, False),
-                ("reports", "التقارير", ":material/monitoring:", render_reports, False),
-            ],
-        ),
-        (
-            "أدوات إضافية",
-            [
-                ("dip", "تقنيات المعالجة", ":material/tune:", render_dip, False),
-                ("compare", "مقارنة الخوارزميات", ":material/difference:", render_comparison, False),
-            ],
-        ),
-        ("معلومات", [("about", "حول المشروع", ":material/menu_book:", render_about, False)]),
-    ]
+    renderers = {
+        "home": render_home,
+        "analysis": render_analysis,
+        "reports": render_reports,
+        "lab": render_lab,
+    }
     pages: dict[str, list] = {}
     NAV_PAGES.clear()
-    for group_name, specs in groups:
-        group_pages = []
-        for url, title, icon, function, is_default in specs:
-            page = st.Page(function, title=title, icon=icon, url_path=url, default=is_default)
-            group_pages.append(page)
-            NAV_PAGES[url] = page
-        pages[group_name] = group_pages
+    group = []
+    for url, title, icon, is_default in PAGE_SPECS:
+        page = st.Page(renderers[url], title=title, icon=icon, url_path=url, default=is_default)
+        group.append(page)
+        NAV_PAGES[url] = page
+    pages[""] = group
     return pages

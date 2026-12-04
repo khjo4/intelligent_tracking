@@ -15,12 +15,13 @@ from ui.session_media import get_shared_video, render_session_bar
 from ui.theme import page_header
 
 
-def render() -> None:
-    page_header("مقارنة الخوارزميات", "قياس السرعة على نفس الإطارات")
+def render(*, embedded: bool = False) -> None:
+    if not embedded:
+        page_header("مقارنة الخوارزميات", "قياس السرعة على نفس الإطارات")
     render_session_bar(need_video=True)
     video_path, _meta = get_shared_video()
     if not video_path:
-        st.info("ارفع فيديو من تحليل الفيديو أو تقنيات المعالجة أولاً.")
+        st.info("ارفع فيديو من صفحة التحليل أو من تبويب تقنيات المعالجة أولاً.")
         return
     count = st.slider("عدد إطارات العينة", min_value=8, max_value=60, value=24)
     min_area = st.slider("أقل مساحة لمحيط المقارنة", 100, 5000, 500, step=50)

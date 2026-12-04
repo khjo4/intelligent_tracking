@@ -4,24 +4,33 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from config import VEHICLE_CLASSES
+from config import MIN_TRACK_OBSERVATIONS, VEHICLE_CLASSES
 
 
 class ObjectCounter:
     """Count detections per frame and unique track identities per class."""
 
-    def __init__(self, max_timeline: int = 2000, max_seen: int = 8000, idle_frames: int = 1200) -> None:
-        self._seen: dict[int, str] = {}
+    def __init__(
+        self,
+        max_timeline: int = 2000,
+        max_seen: int = 8000,
+        idle_frames: int = 1200,
+        min_observations: int = MIN_TRACK_OBSERVATIONS,
+    ) -> None:
+        self._votes: dict[int, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        self._observations: dict[int, int] = defaultdict(int)
+        self._stable: dict[int, str] = {}
         self._last_frame: dict[int, int] = {}
-        self.class_counts: dict[str, int] = defaultdict(int)
+        self._archived_counts: dict[str, int] = defaultdict(int)
+        self._archived_total = 0
         self.frequency: dict[str, int] = defaultdict(int)
         self.total_detections = 0
-        self._unique_total = 0
         self.timeline: list[dict] = []
         self._origin: float | None = None
         self._timeline_limit = max(2, int(max_timeline))
         self._max_seen = max(1, int(max_seen))
         self._idle_frames = max(1, int(idle_frames))
+        self._min_observations = max(1, int(min_observations))
 
     def observe_detection(self, class_name: str) -> None:
         """Count one detection box. The same object is counted on every frame."""
@@ -29,22 +38,36 @@ class ObjectCounter:
         self.frequency[str(class_name)] += 1
 
     def observe_track(self, track_id: int, class_name: str, frame_idx: int | None = None) -> None:
-        """Count a track identity once, keeping the class from its first frame."""
+        """Record one class vote. The majority is read later, not frozen here."""
         track_id = int(track_id)
+        name = str(class_name)
+        self._votes[track_id][name] += 1
+        self._observations[track_id] += 1
         if frame_idx is not None:
             self._last_frame[track_id] = int(frame_idx)
-        if track_id in self._seen:
-            return
-        self._seen[track_id] = str(class_name)
-        self.class_counts[str(class_name)] += 1
-        self._unique_total += 1
+
+    def is_confirmed(self, track_id: int) -> bool:
+        """True once the track has enough observations to be a real object."""
+        return int(self._observations.get(int(track_id), 0)) >= self._min_observations
+
+    def majority_class(self, track_id: int) -> str:
+        """Return the class with the most votes, keeping a tie on the previous label."""
+        track_id = int(track_id)
+        votes = self._votes.get(track_id) or {}
+        if not votes:
+            return self._stable.get(track_id, "")
+        best = max(votes.values())
+        leaders = [name for name, count in votes.items() if count == best]
+        previous = self._stable.get(track_id)
+        chosen = previous if previous in leaders else min(leaders)
+        self._stable[track_id] = chosen
+        return chosen
 
     def prune_tracks(self, frame_idx: int) -> None:
-        """Forget idle identities after their class has already been counted.
+        """Forget idle identities after a confirmed class has been archived.
 
-        The class totals stay. An identity is dropped only after it has been
-        idle longer than the tracker is expected to revive it, or when the
-        hot map exceeds ``max_seen``. A later reuse of that id is treated as
+        Confirmed totals stay. A short track that never reached the minimum
+        length is dropped without being counted. A later reuse of that id is
         a new track.
         """
         stale = [
@@ -53,7 +76,7 @@ class ObjectCounter:
             if int(frame_idx) - int(seen) > self._idle_frames
         ]
         already = set(stale)
-        active_after = len(self._seen) - len(already & set(self._seen))
+        active_after = len(self._observations) - len(already & set(self._observations))
         if active_after > self._max_seen:
             ordered = sorted(
                 (track_id for track_id in self._last_frame if track_id not in already),
@@ -65,18 +88,38 @@ class ObjectCounter:
                 if active_after <= self._max_seen:
                     break
         for track_id in stale:
-            self._seen.pop(track_id, None)
-            self._last_frame.pop(track_id, None)
+            self._archive(track_id)
+
+    def _archive(self, track_id: int) -> None:
+        if self.is_confirmed(track_id):
+            self._archived_counts[self.majority_class(track_id)] += 1
+            self._archived_total += 1
+        self._votes.pop(track_id, None)
+        self._observations.pop(track_id, None)
+        self._stable.pop(track_id, None)
+        self._last_frame.pop(track_id, None)
+
+    @property
+    def class_counts(self) -> dict[str, int]:
+        """Majority class of each confirmed track, including archived ones."""
+        counts: dict[str, int] = defaultdict(int, self._archived_counts)
+        for track_id, seen in self._observations.items():
+            if int(seen) < self._min_observations:
+                continue
+            counts[self.majority_class(track_id)] += 1
+        return {name: int(value) for name, value in counts.items() if int(value)}
 
     @property
     def unique_total(self) -> int:
-        return self._unique_total
+        live = sum(1 for seen in self._observations.values() if int(seen) >= self._min_observations)
+        return self._archived_total + live
 
     def summary(self) -> dict[str, int]:
         """Aggregate the classes required by the dashboard."""
+        counts = self.class_counts
 
         def count(name: str) -> int:
-            return int(self.class_counts.get(name, 0))
+            return int(counts.get(name, 0))
 
         vehicles = sum(count(name) for name in VEHICLE_CLASSES)
         return {
@@ -112,5 +155,5 @@ class ObjectCounter:
             self.timeline = self.timeline[::2]
             if len(self.timeline) > self._timeline_limit:
                 del self.timeline[: len(self.timeline) - self._timeline_limit]
-        if frame_idx % 60 == 0 or len(self._seen) > self._max_seen:
+        if frame_idx % 60 == 0 or len(self._observations) > self._max_seen:
             self.prune_tracks(int(frame_idx))

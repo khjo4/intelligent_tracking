@@ -49,13 +49,14 @@ def _safe_frame(path: str, index: int = 0):
         return None
 
 
-def render() -> None:
-    page_header("تقنيات المعالجة", "مرشحات، شكل، خلفية، تدفق، ومحيطات")
+def render(*, embedded: bool = False) -> None:
+    if not embedded:
+        page_header("تقنيات المعالجة", "مرشحات، شكل، خلفية، تدفق، ومحيطات")
     render_session_bar()
 
     image_file = st.file_uploader("صورة للمرشحات والعمليات الشكلية", type=["jpg", "jpeg", "png", "bmp", "webp"])
     video_file = st.file_uploader(
-        "فيديو لطرح الخلفية والتدفق والمحيطات (أو استخدم فيديو تحليل الفيديو المشترك)",
+        "فيديو لطرح الخلفية والتدفق والمحيطات (أو استخدم فيديو التحليل المشترك)",
         type=["mp4", "avi", "mov"],
         key="dip_upload",
     )
@@ -69,7 +70,7 @@ def render() -> None:
                 path = save_upload(video_file, video_file.name, UPLOADS_DIR)
                 remember_video(path)
                 st.session_state.dip_sig = signature
-                st.success("تم حفظ الفيديو ومشاركته مع صفحات التحليل والمقارنة")
+                st.success("تم حفظ الفيديو ومشاركته مع التحليل والمقارنة")
             except (VideoOpenError, OSError) as exc:
                 st.error(str(exc))
 

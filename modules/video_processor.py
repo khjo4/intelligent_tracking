@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -460,6 +461,71 @@ def open_writer(path: Path, fps: float, width: int, height: int) -> tuple[cv2.Vi
     raise VideoOpenError("تعذر إنشاء ملف الفيديو الناتج على هذا الجهاز")
 
 
+def _file_fourcc(path: Path) -> str:
+    capture = cv2.VideoCapture(str(path))
+    try:
+        return _fourcc_text(capture)
+    finally:
+        capture.release()
+
+
+def is_browser_h264(path: Path) -> bool:
+    """True when the file is already an H.264 MP4 a browser can play."""
+    if path.suffix.lower() != ".mp4":
+        return False
+    code = _file_fourcc(path).strip().lower()
+    return code in {"avc1", "h264", "x264"}
+
+
+def ensure_browser_mp4(path: Path) -> Path:
+    """Re-encode to H.264 with faststart. Keep ``path`` if that fails.
+
+    OpenCV often writes MPEG-4 Part 2 (``mp4v``), which ``st.video`` cannot
+    play. imageio-ffmpeg ships a ffmpeg binary with libx264.
+    """
+    try:
+        if not path.is_file():
+            return path
+        if is_browser_h264(path):
+            return path
+        import imageio_ffmpeg
+
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        temporary = path.with_name(f".{path.stem}.{uuid.uuid4().hex[:8]}.h264.mp4")
+        command = [
+            ffmpeg,
+            "-y",
+            "-i",
+            str(path),
+            "-an",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(temporary),
+        ]
+        completed = subprocess.run(command, capture_output=True, check=False)
+        if completed.returncode != 0 or not temporary.is_file() or temporary.stat().st_size <= 0:
+            detail = completed.stderr.decode("utf-8", errors="replace")[-400:]
+            logger.warning("h264 re-encode failed for %s: %s", path.name, detail.strip())
+            temporary.unlink(missing_ok=True)
+            return path
+        destination = path.with_suffix(".mp4")
+        if destination.resolve() == path.resolve():
+            path.unlink()
+            temporary.replace(path)
+            return path
+        destination.unlink(missing_ok=True)
+        temporary.replace(destination)
+        path.unlink(missing_ok=True)
+        return destination
+    except Exception:
+        logger.exception("h264 re-encode failed for %s", path)
+        return path
+
+
 class StreamProcessor:
     """Process a file or a live stream in small chunks and release every resource."""
 
@@ -678,6 +744,8 @@ class StreamProcessor:
             self.status = "finished"
         self._release_writer()
         self._release_csv()
+        if self.output_video is not None and self.output_video.is_file():
+            self.output_video = ensure_browser_mp4(self.output_video)
         result = self.live_stats(include_history=True)
         result["finished_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         result["settings"] = copy.deepcopy(dict(self.settings))

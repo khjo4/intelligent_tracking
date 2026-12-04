@@ -8,9 +8,8 @@ import streamlit as st
 
 from config import ensure_dirs
 from modules.video_processor import enforce_storage_limits
-from ui.jobs import get_job
 from ui.navigation import build_pages
-from ui.runner import finalize_job
+from ui.sidebar import render_sidebar
 from ui.state import init_state
 from ui.theme import inject_css, render_brand_header
 
@@ -31,14 +30,7 @@ pages = build_pages()
 nav = st.navigation(pages)
 
 with st.sidebar:
-    st.markdown("### نظام ذكي لكشف وتتبع الأجسام", text_alignment="right")
-    active = get_job()
-    if active is not None and active.status in {"running", "paused"}:
-        st.caption(f"معالجة قائمة: {active.source_type}", text_alignment="right")
-        if st.button("إيقاف", key="sidebar_stop"):
-            finalize_job(active)
-            st.success("تم الإيقاف")
-            st.rerun()
+    render_sidebar()
 
 render_brand_header()
 nav.run()

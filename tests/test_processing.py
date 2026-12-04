@@ -113,15 +113,17 @@ def test_speed_conversion_is_labeled_by_scale():
 
 def test_counter_does_not_repeat_a_track():
     counter = ObjectCounter()
+    for _ in range(5):
+        counter.observe_detection("car")
+        counter.observe_track(1, "car")
     counter.observe_detection("car")
     counter.observe_track(1, "car")
-    counter.observe_detection("car")
-    counter.observe_track(1, "car")
-    counter.observe_detection("person")
-    counter.observe_track(2, "person")
+    for _ in range(5):
+        counter.observe_detection("person")
+        counter.observe_track(2, "person")
     assert counter.class_counts["car"] == 1
     assert counter.unique_total == 2
-    assert counter.total_detections == 3
+    assert counter.total_detections == 11
     assert counter.summary()["vehicles"] == 1
     assert counter.summary()["people"] == 1
 
@@ -148,9 +150,10 @@ def test_stream_url_validation():
 def test_motion_analyzer_counts_one_crossing_per_direction():
     analyzer = MotionAnalyzer()
     line = ((0.0, 50.0), (100.0, 50.0))
-    analyzer.update(3, (20.0, 40.0), 0.0, 1, "person", line)
-    _direction, crossed = analyzer.update(3, (20.0, 70.0), 0.2, 2, "person", line)
-    _direction, again = analyzer.update(3, (22.0, 90.0), 0.4, 3, "person", line)
+    for index in range(4):
+        analyzer.update(3, (20.0, 40.0), index * 0.1, index + 1, "person", line)
+    _direction, crossed = analyzer.update(3, (20.0, 70.0), 0.5, 5, "person", line)
+    _direction, again = analyzer.update(3, (22.0, 90.0), 0.6, 6, "person", line)
     assert crossed == "down"
     assert again is None
     assert analyzer.crossing_counts["down"] == 1
