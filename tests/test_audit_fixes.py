@@ -256,8 +256,9 @@ def test_line_crossing_counts_a_center_that_lands_on_the_line():
     assert detect_line_crossing((50.0, 100.0), (50.0, 140.0), line) == "down"
     assert detect_line_crossing((10.0, 40.0), (40.0, 40.0), line) is None
     analyzer = MotionAnalyzer()
-    analyzer.update(7, (50.0, 80.0), 0.0, 1, "person", line)
-    _direction, crossed = analyzer.update(7, (50.0, 100.0), 0.2, 2, "person", line)
+    for index in range(4):
+        analyzer.update(7, (50.0, 80.0), index * 0.05, index + 1, "person", line)
+    _direction, crossed = analyzer.update(7, (50.0, 100.0), 0.3, 5, "person", line)
     assert crossed == "down"
     assert analyzer.crossing_counts["down"] == 1
 
@@ -284,8 +285,8 @@ def test_timeline_and_idle_tracks_stay_bounded():
         counter.observe_track(index, "car", frame_idx=index)
         counter.add_timeline(index, index / 10.0, 1)
     assert len(counter.timeline) <= 8
-    assert counter.unique_total == 40
-    assert len(counter._seen) <= 2
+    assert counter.unique_total == 0
+    assert len(counter._observations) <= 2
     analyzer = MotionAnalyzer(max_active_tracks=2, idle_frames=5)
     analyzer.update(1, (0.0, 0.0), 0.0, 1, "car", None)
     analyzer.update(2, (5.0, 0.0), 0.1, 2, "person", None)

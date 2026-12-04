@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from collections import defaultdict, deque
 
+from config import MIN_TRACK_OBSERVATIONS
+
 Point = tuple[float, float]
 Line = tuple[Point, Point]
 
@@ -64,28 +66,43 @@ def _point_on_segment(point: Point, start: Point, end: Point, eps: float = 1e-6)
     return dot <= length_sq + eps
 
 
-def _motion_direction(previous: Point, current: Point) -> str | None:
-    direction = estimate_direction([previous, current], min_displacement=1e-3)
-    if direction in {"unknown", "stationary"}:
+def line_orientation(line: Line) -> str:
+    """``horizontal`` when the line runs at least as wide as it is tall."""
+    dx = abs(float(line[1][0]) - float(line[0][0]))
+    dy = abs(float(line[1][1]) - float(line[0][1]))
+    return "horizontal" if dx >= dy else "vertical"
+
+
+def crossing_motion(previous: Point, current: Point, line: Line) -> str | None:
+    """Direction along the line normal: up/down for a horizontal line, left/right otherwise.
+
+    Image Y grows downward, so a negative ``dy`` is up.
+    """
+    dx = float(current[0]) - float(previous[0])
+    dy = float(current[1]) - float(previous[1])
+    if line_orientation(line) == "horizontal":
+        if abs(dy) <= 1e-6:
+            return None
+        return "down" if dy > 0 else "up"
+    if abs(dx) <= 1e-6:
         return None
-    return direction
+    return "right" if dx > 0 else "left"
 
 
 def detect_line_crossing(previous: Point, current: Point, line: Line) -> str | None:
-    """Return the movement direction when a segment crosses the counting line.
+    """Return the crossing direction when a segment meets the counting line.
 
-    The direction describes the object's motion (left/right/up/down), not an
-    arbitrary sign of the line equation. A center that lands exactly on the
-    finite line, or that leaves it, counts as a crossing. Returns ``None``
-    when the path does not meet the segment.
+    The label follows the line normal, not the longer image axis. A center
+    that lands on the finite line, or that leaves it, counts as a crossing.
     """
-    if segments_intersect(previous, current, line[0], line[1]):
-        return _motion_direction(previous, current)
-    current_on = _point_on_segment(current, line[0], line[1])
-    previous_on = _point_on_segment(previous, line[0], line[1])
-    if current_on != previous_on:
-        return _motion_direction(previous, current)
-    return None
+    crossed = segments_intersect(previous, current, line[0], line[1])
+    if not crossed:
+        current_on = _point_on_segment(current, line[0], line[1])
+        previous_on = _point_on_segment(previous, line[0], line[1])
+        crossed = current_on != previous_on
+    if not crossed:
+        return None
+    return crossing_motion(previous, current, line)
 
 
 def path_speed_px_per_sec(points: list[Point] | deque, times: list[float] | deque) -> float:
@@ -130,6 +147,7 @@ class MotionAnalyzer:
         self.last_center: dict[int, Point] = {}
         self.track_class: dict[int, str] = {}
         self.last_frame: dict[int, int] = {}
+        self.observations: dict[int, int] = defaultdict(int)
         self.crossed: set[tuple[int, str]] = set()
         self.crossing_counts: dict[str, int] = defaultdict(int)
         self.crossing_events: list[dict] = []
@@ -150,18 +168,19 @@ class MotionAnalyzer:
     ) -> tuple[str, str | None]:
         """Update one track and return ``(current_direction, crossing_or_none)``."""
         track_id = int(track_id)
-        if track_id not in self.track_class:
-            self.track_class[track_id] = class_name
+        self.track_class[track_id] = class_name
         if track_id not in self.first_center:
             self.first_center[track_id] = center
         previous = self.last_center.get(track_id)
         self.trails[track_id].append(center)
         self.times[track_id].append(float(timestamp))
+        self.observations[track_id] += 1
         self.last_center[track_id] = center
         self.last_frame[track_id] = int(frame_idx)
         direction = current_direction(self.trails[track_id])
         crossing = None
-        if line is not None and previous is not None:
+        confirmed = self.observations[track_id] >= MIN_TRACK_OBSERVATIONS
+        if line is not None and previous is not None and confirmed:
             crossed = detect_line_crossing(previous, center, line)
             key = (track_id, crossed or "")
             if crossed and key not in self.crossed:
@@ -215,6 +234,7 @@ class MotionAnalyzer:
         self.first_center.pop(track_id, None)
         self.last_center.pop(track_id, None)
         self.track_class.pop(track_id, None)
+        self.observations.pop(track_id, None)
         self.last_frame.pop(track_id, None)
         if self.crossed:
             self.crossed = {key for key in self.crossed if key[0] != track_id}
@@ -234,6 +254,8 @@ class MotionAnalyzer:
         """Summarize every track seen in this session."""
         rows = []
         for track_id, first in self.first_center.items():
+            if self.observations.get(track_id, 0) < MIN_TRACK_OBSERVATIONS:
+                continue
             last = self.last_center.get(track_id, first)
             px_speed = self.speed_px(track_id)
             kmh = speed_kmh(px_speed, meters_per_pixel)

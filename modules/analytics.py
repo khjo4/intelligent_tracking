@@ -20,7 +20,7 @@ def primary_metrics(result: dict) -> list[tuple[str, str]]:
         ("الدراجات النارية", format_count(result.get("motorcycles"))),
         ("الحافلات والشاحنات", format_count(result.get("buses_trucks"))),
         ("عبور الخط", format_count(result.get("crossing_total"))),
-        ("متوسط سرعة المعالجة", format_fps(result.get("avg_processing_fps"))),
+        ("سرعة المعالجة مع العرض", format_fps(result.get("avg_processing_fps"))),
         ("مدة المعالجة", format_duration(result.get("processing_time_sec"))),
     ]
 

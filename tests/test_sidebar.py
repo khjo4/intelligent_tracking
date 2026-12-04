@@ -48,10 +48,10 @@ def test_apply_preset_changes_only_its_fields():
     assert original["conf"] == 0.35
     assert original["classes"] == updated["classes"]
     assert original["classes"] is not updated["classes"]
-    assert updated["imgsz"] == 320
-    assert updated["frame_stride"] == 3
+    assert updated["imgsz"] == 480
+    assert updated["frame_stride"] == 2
     assert updated["chunk_size"] == 5
-    assert updated["conf"] == pytest.approx(0.50)
+    assert updated["conf"] == pytest.approx(0.40)
     assert updated["line_enabled"] is original["line_enabled"]
     assert updated["iou"] == original["iou"]
     with pytest.raises(KeyError):
@@ -151,9 +151,9 @@ def test_sidebar_presets_reflect_and_apply():
     buttons["سريع"].click()
     app.run()
     assert not app.exception, app.exception
-    assert app.session_state.settings["imgsz"] == 320
-    assert app.session_state.settings["frame_stride"] == 3
-    assert app.session_state.set_conf == pytest.approx(0.50)
+    assert app.session_state.settings["imgsz"] == 480
+    assert app.session_state.settings["frame_stride"] == 2
+    assert app.session_state.set_conf == pytest.approx(0.40)
     fast = next(item for item in app.button if item.label == "سريع")
     assert fast.proto.type == "primary"
     markdown = "\n".join(str(item.value) for item in app.markdown)

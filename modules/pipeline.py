@@ -17,7 +17,7 @@ from modules.morphology import apply_morphology
 from modules.motion_analysis import MotionAnalyzer, speed_kmh
 from modules.object_counter import ObjectCounter
 from modules.optical_flow import farneback_visual, lucas_kanade_visual, to_gray
-from modules.tracker import ObjectTracker, iter_tracks
+from modules.tracker import ObjectTracker, iter_tracks, scaled_lost_track_buffer
 
 
 @dataclass
@@ -54,8 +54,11 @@ class FramePipeline:
         self.source_type = source_type
         self.detector = detector
         self.device_used = "cpu"
-        lost = int(settings.get("lost_track_buffer", 30))
-        self.tracker = ObjectTracker(frame_rate=self.fps, lost_track_buffer=max(1, lost))
+        lost = scaled_lost_track_buffer(
+            settings.get("lost_track_buffer", 30),
+            settings.get("frame_stride", 1),
+        )
+        self.tracker = ObjectTracker(frame_rate=self.fps, lost_track_buffer=lost)
         self.counter = ObjectCounter()
         self.motion = MotionAnalyzer()
         self.heatmap = HeatmapAccumulator(self.width, self.height)
@@ -179,9 +182,11 @@ class FramePipeline:
         show_speed = bool(settings.get("speed_enabled", False))
         records: list[dict] = []
         centers: list[tuple[float, float]] = []
+        display_rows: list[tuple] = []
         crossings = 0
         for xyxy, track_id, class_id, confidence, class_name in rows:
             name = class_name or self.detector.class_name(class_id)
+            drawn_name = name
             x1, y1, x2, y2 = [float(value) for value in xyxy]
             cx = (x1 + x2) / 2.0
             cy = (y1 + y2) / 2.0
@@ -191,13 +196,14 @@ class FramePipeline:
             kmh = None
             if track_id is not None:
                 self.counter.observe_track(track_id, name, frame_idx)
+                drawn_name = self.counter.majority_class(track_id) or name
                 centers.append((cx, cy))
                 direction, crossed = self.motion.update(
                     track_id,
                     (cx, cy),
                     timestamp,
                     frame_idx,
-                    name,
+                    drawn_name,
                     line,
                 )
                 if crossed:
@@ -225,6 +231,7 @@ class FramePipeline:
                     "speed_kmh_est": "" if kmh is None else round(kmh, 3),
                 }
             )
+            display_rows.append((xyxy, track_id, class_id, confidence, drawn_name))
 
         if centers:
             self.heatmap.add_points(centers)
@@ -235,7 +242,7 @@ class FramePipeline:
 
         annotated = annotate_frame(
             annotated,
-            rows,
+            display_rows,
             self.motion,
             line=line,
             show_trajectories=bool(settings.get("show_trajectories", True)),

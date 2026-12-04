@@ -155,6 +155,11 @@ DEFAULT_CLASS_SELECTION = [
 
 VEHICLE_CLASSES = {"bicycle", "car", "motorcycle", "bus", "truck"}
 
+# ByteTrack must see a track for this many updates before it emits an id.
+MIN_CONSECUTIVE_FRAMES = 3
+# A track joins the unique counts only after this many observations.
+MIN_TRACK_OBSERVATIONS = 5
+
 DIRECTION_AR = {
     "left": "يسار",
     "right": "يمين",

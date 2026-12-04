@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import time
 
 import streamlit as st
 
@@ -113,19 +114,29 @@ class LiveMonitor:
         self.progress = st.empty()
         self.frames = st.empty()
         self.metrics = st.empty()
+        self.details = st.empty()
 
-    def paint(self, job) -> None:
-        stats = job.live_stats(include_history=False)
-        total = int(stats.get("total_frames") or 0)
-        if total > 0:
-            fraction = min(1.0, float(job.frame_idx) / float(total))
-            self.progress.progress(fraction, text=f"الإطار {job.frame_idx} من {total}")
-        else:
-            self.progress.caption(f"إطارات تمت معالجتها: {job.processed}")
-        self._paint_frames(job)
-        with self.metrics.container():
-            render_metrics(stats)
-            render_details(stats)
+    def paint(self, job, *, details: bool = True) -> None:
+        started = time.perf_counter()
+        try:
+            stats = job.live_stats(include_history=False)
+            total = int(stats.get("total_frames") or 0)
+            if total > 0:
+                fraction = min(1.0, float(job.frame_idx) / float(total))
+                self.progress.progress(fraction, text=f"الإطار {job.frame_idx} من {total}")
+            else:
+                self.progress.caption(f"إطارات تمت معالجتها: {job.processed}")
+            self._paint_frames(job)
+            with self.metrics.container():
+                render_metrics(stats)
+            if details:
+                with self.details.container():
+                    render_details(stats)
+        finally:
+            elapsed = time.perf_counter() - started
+            active = getattr(job, "active_time", None)
+            if isinstance(active, (int, float)):
+                job.active_time = float(active) + elapsed
 
     def _paint_frames(self, job) -> None:
         annotated = job.last_annotated
@@ -249,7 +260,10 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
         monitor = LiveMonitor()
         chunk = max(1, int(job.settings.get("chunk_size", 3)))
         try:
-            finished = paint_then_advance(job, chunk, monitor.paint)
+            if job.last_annotated is not None:
+                monitor.paint(job, details=True)
+            finished = advance_live_chunk(job, chunk, lambda current: monitor.paint(current, details=False))
+            monitor.paint(job, details=True)
         except Exception as exc:
             _fail(job, exc)
             return

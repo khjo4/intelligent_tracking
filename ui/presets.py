@@ -19,12 +19,12 @@ PRESETS: tuple[dict, ...] = (
     {
         "id": "fast",
         "label": "سريع",
-        "help": "نموذج صغير، حجم 320، وتخطي إطارات لعرض أسرع.",
+        "help": "يتخطى بعض الإطارات وقد يفوّت الأجسام الصغيرة.",
         "values": {
             "model_path": "yolo11n.pt",
-            "conf": 0.50,
-            "imgsz": 320,
-            "frame_stride": 3,
+            "conf": 0.40,
+            "imgsz": 480,
+            "frame_stride": 2,
             "chunk_size": 5,
         },
     },

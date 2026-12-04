@@ -46,7 +46,7 @@ def _find_font(candidates: tuple[str, ...]) -> str | None:
         try:
             if not path.is_file() or path.stat().st_size <= 0:
                 continue
-            ImageFont.truetype(str(path), size=12)
+            load_font(str(path), 12)
         except (OSError, ValueError):
             continue
         return str(path)
@@ -71,11 +71,26 @@ def shape_arabic(text: str) -> str:
         return value
 
 
-@lru_cache(maxsize=8)
-def _font(size: int, path: str):
+def load_font(path: str, size: int):
+    """Load a font without Pillow's Raqm shaper.
+
+    ``shape_arabic`` already applies reshaping and bidi. Raqm would shape that
+    visual string again and reverse it. BASIC layout draws the glyphs as given.
+    """
     from PIL import ImageFont
 
-    return ImageFont.truetype(path, size=size)
+    layout = getattr(getattr(ImageFont, "Layout", None), "BASIC", None)
+    if layout is not None:
+        try:
+            return ImageFont.truetype(str(path), size=int(size), layout_engine=layout)
+        except (OSError, ValueError, TypeError):
+            pass
+    return ImageFont.truetype(str(path), size=int(size))
+
+
+@lru_cache(maxsize=8)
+def _font(size: int, path: str):
+    return load_font(path, size)
 
 
 def draw_hud(frame_bgr: np.ndarray, lines: list[str], font_size: int = 22) -> np.ndarray:

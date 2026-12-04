@@ -11,8 +11,33 @@ import inspect
 
 import numpy as np
 
+from config import MIN_CONSECUTIVE_FRAMES
 from modules.datatypes import Detection
 from modules.errors import AppError
+
+
+def scaled_lost_track_buffer(lost_track_buffer: int, frame_stride: int) -> int:
+    """Keep a lost id alive for the same amount of source time when frames are skipped."""
+    return max(1, int(lost_track_buffer) * max(1, int(frame_stride)))
+
+
+def tracker_options(
+    *,
+    frame_rate: float = 30.0,
+    lost_track_buffer: int = 30,
+    activation_threshold: float = 0.25,
+    match_threshold: float = 0.2,
+) -> dict:
+    """Keyword arguments ByteTrack accepts. Short tracks stay internal."""
+    activation = float(activation_threshold)
+    return {
+        "lost_track_buffer": int(max(1, lost_track_buffer)),
+        "frame_rate": float(max(1.0, frame_rate)),
+        "track_activation_threshold": activation,
+        "minimum_consecutive_frames": int(MIN_CONSECUTIVE_FRAMES),
+        "minimum_iou_threshold": float(match_threshold),
+        "high_conf_det_threshold": activation,
+    }
 
 
 def _import_tracker():
@@ -44,18 +69,12 @@ class ObjectTracker:
     ) -> None:
         sv, tracker_cls = _import_tracker()
         signature = inspect.signature(tracker_cls.__init__).parameters
-        activation = float(activation_threshold)
-        candidates = {
-            "lost_track_buffer": int(max(1, lost_track_buffer)),
-            "frame_rate": float(max(1.0, frame_rate)),
-            "track_activation_threshold": activation,
-            "minimum_consecutive_frames": 1,
-            "minimum_iou_threshold": float(match_threshold),
-            # Detections below this value are used only to keep an existing track.
-            # The YOLO confidence slider is the real acceptance gate, so this
-            # stays at the tracker activation level.
-            "high_conf_det_threshold": activation,
-        }
+        candidates = tracker_options(
+            frame_rate=frame_rate,
+            lost_track_buffer=lost_track_buffer,
+            activation_threshold=activation_threshold,
+            match_threshold=match_threshold,
+        )
         kwargs = {key: value for key, value in candidates.items() if key in signature}
         self._sv = sv
         self.tracker = tracker_cls(**kwargs)
