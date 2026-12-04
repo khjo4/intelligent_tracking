@@ -395,6 +395,7 @@ def open_webcam(index: int) -> cv2.VideoCapture:
         capture.release()
         raise CameraError("تعذر فتح الكاميرا. تأكد من توصيلها ومن أنها غير مستخدمة في تطبيق آخر")
     capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    capture.set(cv2.CAP_PROP_CONVERT_RGB, 1)
     return capture
 
 
@@ -422,6 +423,7 @@ def open_ip_camera(url: str) -> cv2.VideoCapture:
             "ومن أن تطبيق بث الكاميرا يعمل"
         )
     capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    capture.set(cv2.CAP_PROP_CONVERT_RGB, 1)
     return capture
 
 
@@ -437,6 +439,7 @@ def test_source(source, source_type: str) -> tuple[bool, str, np.ndarray | None]
             if not capture.isOpened():
                 capture.release()
                 raise VideoOpenError("تعذر فتح ملف الفيديو")
+            capture.set(cv2.CAP_PROP_CONVERT_RGB, 1)
     except (CameraError, VideoOpenError) as exc:
         return False, str(exc), None
     try:

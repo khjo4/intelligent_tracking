@@ -177,6 +177,35 @@ def render_monitor(job) -> None:
     LiveMonitor().paint(job)
 
 
+@st.fragment(run_every=0.2)
+def _live_camera_fragment(key_prefix: str) -> None:
+    """Advance a live camera without rerunning the rest of the page.
+
+    A full ``st.rerun`` on every frame is what fades the whole interface in
+    and out. This fragment replaces only its own frame and metrics.
+    """
+    _ = key_prefix
+    job = get_job()
+    if job is None or getattr(job, "status", None) != "running":
+        return
+    if getattr(job, "source_type", None) == "file":
+        return
+    monitor = LiveMonitor()
+    try:
+        if getattr(job, "last_annotated", None) is not None:
+            monitor.paint(job, details=False)
+        finished = advance_live_chunk(job, 1, lambda current: monitor.paint(current, details=False))
+        monitor.paint(job, details=True)
+    except Exception as exc:
+        _fail(job, exc)
+        st.rerun()
+        return
+    if finished or get_job() is None:
+        if get_job() is not None:
+            finalize_job(job)
+        st.rerun()
+
+
 def _open_report_button(key_prefix: str) -> None:
     from ui.session_media import page_ref
 
@@ -260,6 +289,10 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
     if job.status == "paused":
         render_monitor(job)
         st.info("متوقف مؤقتاً.")
+        return
+
+    if job.status == "running" and getattr(job, "source_type", None) != "file":
+        _live_camera_fragment(key_prefix)
         return
 
     if job.status == "running":

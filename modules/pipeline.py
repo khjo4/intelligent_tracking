@@ -20,6 +20,33 @@ from modules.optical_flow import farneback_visual, lucas_kanade_visual, to_gray
 from modules.tracker import ObjectTracker, iter_tracks, scaled_lost_track_buffer
 
 
+def _as_bgr(frame: np.ndarray) -> np.ndarray:
+    """Share one BGR frame between detection, drawing, and the saved video."""
+    from modules.detector import coerce_bgr_uint8
+
+    return coerce_bgr_uint8(frame)
+
+
+def _canonical_name(detector, class_id, carried: str | None) -> str:
+    """Prefer ``model.names[class_id]`` over a name carried beside the box.
+
+    The carried string can belong to a different row after tracking, or it can
+    be the label of a position in the selected-class list. The model id is the
+    one YOLO actually predicted.
+    """
+    resolved = None
+    if class_id is not None and hasattr(detector, "class_name"):
+        try:
+            resolved = detector.class_name(int(class_id))
+        except (TypeError, ValueError):
+            resolved = None
+    if resolved and str(resolved) != str(int(class_id)):
+        return str(resolved)
+    if carried:
+        return str(carried)
+    return str(resolved or "unknown")
+
+
 @dataclass
 class FramePacket:
     """Outputs of processing one frame."""
@@ -118,6 +145,7 @@ class FramePipeline:
             self._time_origin = timestamp
         relative_time = timestamp - self._time_origin
 
+        frame = _as_bgr(frame)
         working = frame
         display = frame
         filter_name = settings.get("filter_name", "none")
@@ -129,6 +157,7 @@ class FramePipeline:
                 display = filtered
 
         class_names = None if settings.get("all_classes") else list(settings.get("classes") or [])
+        allowed_names = None if class_names is None else {str(name).strip().casefold() for name in class_names}
         detections = self.detector.detect(
             working,
             conf=float(settings.get("conf", 0.35)),
@@ -185,7 +214,9 @@ class FramePipeline:
         display_rows: list[tuple] = []
         crossings = 0
         for xyxy, track_id, class_id, confidence, class_name in rows:
-            name = class_name or self.detector.class_name(class_id)
+            name = _canonical_name(self.detector, class_id, class_name)
+            if allowed_names is not None and name.strip().casefold() not in allowed_names:
+                continue
             drawn_name = name
             x1, y1, x2, y2 = [float(value) for value in xyxy]
             cx = (x1 + x2) / 2.0
