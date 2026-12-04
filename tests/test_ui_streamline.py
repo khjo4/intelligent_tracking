@@ -136,7 +136,7 @@ def test_navigation_has_four_pages():
         "التقارير",
         "مختبر المعالجة",
     ]
-    assert list(app.session_state.nav_paths) == ["home", "analysis", "reports", "lab"]
+    assert list(app.session_state.nav_paths) == ["", "analysis", "reports", "lab"]
     assert list(app.session_state.nav_defaults) == [True, False, False, False]
 
 
@@ -222,12 +222,12 @@ def test_simplified_settings_keep_every_key():
     assert any(item.label == "تفعيل خط العد الافتراضي" for item in app.checkbox)
     expander = next(item for item in app.expander if item.label == "إعدادات متقدمة")
     assert expander.proto.expanded is False
-    assert any(item.label == "عتبة IoU" for item in app.slider)
+    assert any(item.label == "عتبة التقاطع (IoU)" for item in app.slider)
     model = next(item for item in app.selectbox if item.label == "النموذج")
     assert [Path(option).name for option in model.options] == [Path(path).name for path in model_choices()]
 
     next(item for item in app.slider if item.label == "عتبة الثقة").set_value(0.55)
-    next(item for item in app.slider if item.label == "عتبة IoU").set_value(0.60)
+    next(item for item in app.slider if item.label == "عتبة التقاطع (IoU)").set_value(0.60)
     next(item for item in app.checkbox if item.label == "تفعيل خط العد الافتراضي").set_value(False)
     app.run()
     assert not app.exception
@@ -277,10 +277,16 @@ def test_home_summary_skips_charts_and_heatmap():
     assert "فيديوهات محفوظة" in markdown
 
 
-def test_reports_guard_missing_media():
+def test_reports_guard_missing_media(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     pytest.importorskip("streamlit.testing.v1")
     from streamlit.testing.v1 import AppTest
 
+    videos = tmp_path / "videos"
+    reports = tmp_path / "reports"
+    videos.mkdir()
+    reports.mkdir()
+    monkeypatch.setattr("views.reports.VIDEOS_DIR", videos)
+    monkeypatch.setattr("views.reports.REPORTS_DIR", reports)
     app = AppTest.from_function(_reports_missing_files, default_timeout=60)
     app.run()
     assert not app.exception, app.exception

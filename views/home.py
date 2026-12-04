@@ -190,7 +190,14 @@ def _render_about() -> None:
                     ويعرض طرق المعالجة التقليدية: المرشحات، العمليات الشكلية، طرح الخلفية،
                     التدفق البصري، والمحيطات.
                 </p>
-                <p><b>المراجع.</b> Lucas and Kanade (1981)، Zivkovic (2004)، Farnebäck (2003)، Zhang et al. (2022) ByteTrack، و Ultralytics YOLO11 على فئات COCO.</p>
+                <p><b>المراجع.</b></p>
+                <ul class="ref-list">
+                  <li><bdi dir="ltr">Lucas and Kanade (1981)</bdi></li>
+                  <li><bdi dir="ltr">Zivkovic (2004)</bdi></li>
+                  <li><bdi dir="ltr">Farnebäck (2003)</bdi></li>
+                  <li><bdi dir="ltr">Zhang et al. (2022) — ByteTrack</bdi></li>
+                  <li><bdi dir="ltr">Ultralytics YOLO11 — COCO</bdi></li>
+                </ul>
                 <p>التشغيل الافتراضي على المعالج. سرعة كم/س تقدير وتحتاج قيمة متر لكل بكسل. نصوص المربعات داخل الإطار بالإنجليزية.</p>
             </div>
             """,

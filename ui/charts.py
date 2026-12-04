@@ -15,9 +15,18 @@ def _layout(figure, title: str):
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font={"family": "Tahoma, Arial, sans-serif", "color": "#E8EEF9"},
-        margin={"l": 10, "r": 10, "t": 48, "b": 10},
-        legend={"orientation": "h"},
+        margin={"l": 10, "r": 10, "t": 48, "b": 72},
+        legend={
+            "orientation": "h",
+            "yanchor": "top",
+            "y": -0.28,
+            "x": 1,
+            "xanchor": "right",
+            "title_text": "",
+        },
     )
+    figure.update_xaxes(title_standoff=16)
+    figure.update_layout(legend_title_text="")
     return figure
 
 
@@ -32,9 +41,9 @@ def class_bar(result: dict):
 
 
 def class_pie(result: dict):
-    """Pie chart of the same unique-class distribution."""
+    """Pie chart of the same unique-class distribution. One class is not a pie."""
     counts = {arabic_name(key): int(value) for key, value in (result.get("unique_counts") or {}).items() if int(value) > 0}
-    if not counts:
+    if len(counts) < 2:
         return None
     frame = pd.DataFrame({"الفئة": list(counts), "العدد": list(counts.values())})
     figure = px.pie(frame, names="الفئة", values="العدد")

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from config import MODELS_DIR
 from modules.detector import coerce_model_path, model_choices
+from ui.widget_state import push_widgets
 
 # Logical setting field -> Streamlit widget key already used by the settings panel.
 PRESET_WIDGET_KEYS: dict[str, str] = {
@@ -95,12 +97,36 @@ def apply_preset(settings: dict, preset_id: str) -> dict:
 
 
 def write_preset(state: dict, preset_id: str) -> dict:
-    """Store a preset on a session-like mapping and return the applied values."""
+    """Store a preset and refresh every widget key from the durable settings.
+
+    Writing only the preset keys leaves the class list and the checkboxes to
+    Streamlit's page cleanup, which remounts them empty and unchecked.
+    """
     updated = apply_preset(dict(state.get("settings") or {}), preset_id)
     state["settings"] = updated
-    for key, value in widget_updates(preset_id).items():
-        state[key] = value
+    push_widgets(state, updated)
     return updated
+
+
+def model_weight_ready(path: str) -> bool:
+    """True when the weight file is present and not empty."""
+    file = MODELS_DIR / Path(str(path)).name
+    try:
+        return file.is_file() and file.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def unavailable_preset_message(preset_id: str) -> str | None:
+    """Arabic warning when this preset's weight file is not in ``models/``."""
+    preset = preset_by_id(preset_id)
+    name = Path(str(preset["values"]["model_path"])).name
+    if model_weight_ready(name):
+        return None
+    return (
+        f"ملف {name} غير موجود في مجلد models. "
+        f"وضع «{preset['label']}» يبقى على هذا النموذج ولن يُستبدل بنموذج آخر."
+    )
 
 
 def _same_value(field: str, current: object, expected: object) -> bool:

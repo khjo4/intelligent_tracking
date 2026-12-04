@@ -699,6 +699,62 @@ textarea {
   .landing-bottom-line { font-size: .5rem; }
 }
 
+/* Arabic replacements for Streamlit's English file-uploader chrome. */
+[data-testid="stFileUploaderDropzoneInstructions"] {
+  font-size: 0 !important;
+  line-height: 0 !important;
+  color: transparent !important;
+}
+
+[data-testid="stFileUploaderDropzoneInstructions"]::after {
+  content: "الحد 1 جيجابايت لكل ملف • MP4 و AVI و MOV";
+  display: block;
+  color: #9eb0c9;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  font-family: "Cairo", "Tahoma", sans-serif;
+}
+
+[data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] p {
+  font-size: 0 !important;
+  line-height: 0 !important;
+  color: transparent !important;
+}
+
+[data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] p::after {
+  content: "رفع";
+  color: #e8eef9;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  font-family: "Cairo", "Tahoma", sans-serif;
+}
+
+[data-testid="stFileUploaderDropzone"] button [data-testid="stIconMaterial"] {
+  font-size: 1.05rem !important;
+  color: inherit !important;
+}
+
+[data-testid="stFileUploaderDropzoneInstructions"] span {
+  font-size: 0 !important;
+  color: transparent !important;
+}
+
+.session-line {
+  margin: 0.15rem 0 0.45rem;
+  color: rgba(232, 238, 249, 0.75);
+  font-size: 0.9rem;
+}
+
+.ref-list {
+  margin: 0.2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ref-list li {
+  margin: 0.28rem 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .landing-visual, .track-box, .track-sweep { animation: none !important; }
   .capability-card, [data-testid="stVerticalBlockBorderWrapper"]:has(.landing-action-copy) { transition: none !important; }

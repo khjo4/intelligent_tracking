@@ -71,6 +71,11 @@ def frame_layout(has_annotated: bool, has_mask: bool, has_flow: bool) -> str:
     return "full"
 
 
+def job_is_active(job) -> bool:
+    """True while a job is running or paused and should own the top of the page."""
+    return job is not None and getattr(job, "status", None) in {"running", "paused"}
+
+
 def hide_source_preview(job) -> bool:
     """Hide the raw file preview while that file is the active job."""
     return (
@@ -212,6 +217,7 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
     start = c1.button(
         "بدء",
         key=f"{key_prefix}_start",
+        type="primary",
         disabled=start_disabled(ready=ready, running=running, paused=paused),
     )
     pause = c2.button("إيقاف مؤقت", key=f"{key_prefix}_pause", disabled=not running)

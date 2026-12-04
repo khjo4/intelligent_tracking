@@ -319,7 +319,8 @@ def test_job_registry_closes_stale_and_disconnected_sessions(monkeypatch: pytest
 
 def test_sample_download_streams_and_is_pinned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert "/raw/master/" not in SAMPLE_TRAFFIC_URL
-    assert "57978890822836f2b4743852f04f62fc511757e4" in SAMPLE_TRAFFIC_URL
+    assert "9881d53e80abcbc84cf69c6dd41c67e054f94a50" in SAMPLE_TRAFFIC_URL
+    assert "pedestrians_summer_street.mp4" in SAMPLE_TRAFFIC_URL
 
     class Large:
         headers = {"Content-Length": str(MAX_SAMPLE_BYTES + 1)}

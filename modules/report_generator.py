@@ -131,9 +131,10 @@ def chart_images(result: dict, folder: Path) -> list[tuple[str, Path]]:
         bar_path = folder / "classes_bar.png"
         pie_path = folder / "classes_pie.png"
         _save_bar(bar_path, labels, values, "الأجسام الفريدة حسب الفئة", prop)
-        _save_pie(pie_path, labels, values, "توزيع الفئات الفريدة", prop)
         created.append(("توزيع الفئات", bar_path))
-        created.append(("المخطط الدائري", pie_path))
+        if len(unique_counts) >= 2:
+            _save_pie(pie_path, labels, values, "توزيع الفئات الفريدة", prop)
+            created.append(("المخطط الدائري", pie_path))
     directions = {key: int(value) for key, value in (result.get("direction_counts") or {}).items() if int(value) > 0}
     if directions:
         path = folder / "directions.png"
@@ -151,6 +152,98 @@ def chart_images(result: dict, folder: Path) -> list[tuple[str, Path]]:
         _save_line(path, timeline, prop)
         created.append(("العد عبر الزمن", path))
     return created
+
+
+def prepare_mixed_line(text: str) -> str:
+    """Keep a colon with the Arabic label when the line is reshaped.
+
+    Explicit LRI/PDI isolates are rejected by the installed bidi library, so
+    the colon gets a right-to-left mark instead.
+    """
+    return str(text).replace(":", ":\u200f")
+
+
+def wrap_logical_line(text: str, width: float, measure) -> list[str]:
+    """Wrap logical text before bidi, so a colon is not stranded on the next line."""
+    words = prepare_mixed_line(text).split(" ")
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        if not word:
+            continue
+        trial = word if not current else f"{current} {word}"
+        try:
+            fits = float(measure(trial)) <= float(width)
+        except (TypeError, ValueError):
+            fits = True
+        if fits or not current:
+            current = trial
+        else:
+            lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines or [""]
+
+
+def report_source_label(result: dict) -> str:
+    """Filename only. Full upload paths are not printed in the PDF."""
+    raw = result.get("source_name")
+    if raw is None or not str(raw).strip():
+        return "—"
+    text = str(raw).strip()
+    if text.startswith("webcam:"):
+        return text
+    from modules.video_processor import display_video_name
+
+    name = display_video_name(text)
+    return name or "—"
+
+
+def report_paragraphs(result: dict) -> list[str]:
+    """Logical Arabic lines for the PDF, before shaping and wrapping."""
+    from modules.formatting import format_duration, format_fps
+
+    lines = [
+        "هذا التقرير مبني على قياسات جلسة المعالجة الحالية فقط.",
+        f"المصدر: {report_source_label(result)}",
+        f"نوع المصدر: {result.get('source_type', '—')}",
+        f"الأبعاد: {result.get('width', 0)} × {result.get('height', 0)}",
+        f"معدل إطارات الفيديو: {format_fps(result.get('video_fps'))}",
+        f"مدة الفيديو: {format_duration(result.get('video_duration_sec'))}",
+        f"الإطارات المعالجة: {int(result.get('processed_frames') or 0)} من {int(result.get('total_frames') or 0)}",
+        f"بداية المعالجة: {result.get('started_at', '—')}",
+        f"نهاية المعالجة: {result.get('finished_at', '—')}",
+        f"مدة المعالجة الفعلية: {format_duration(result.get('processing_time_sec'))}",
+        f"زمن حساب الرؤية: {format_duration(result.get('compute_time_sec'))}",
+        f"متوسط سرعة المعالجة مع الواجهة: {format_fps(result.get('avg_processing_fps'))} إطار/ث",
+        f"سرعة خوارزمية الرؤية: {format_fps(result.get('algorithm_fps'))} إطار/ث",
+        f"جهاز التنفيذ: {result.get('device', 'cpu')}",
+        f"إجمالي الاكتشافات عبر الإطارات: {int(result.get('total_detections') or 0)}",
+        f"المسارات الفريدة: {int(result.get('unique_tracks') or 0)}",
+        f"الأشخاص: {int(result.get('people') or 0)}",
+        f"المركبات: {int(result.get('vehicles') or 0)}",
+        f"السيارات: {int(result.get('cars') or 0)}",
+        f"الدراجات النارية: {int(result.get('motorcycles') or 0)}",
+        f"الحافلات والشاحنات: {int(result.get('buses_trucks') or 0)}",
+        f"أحداث عبور الخط: {int(result.get('crossing_total') or 0)}",
+    ]
+    settings = result.get("settings") or {}
+    if settings:
+        selected = settings.get("classes")
+        class_text = (
+            "كل الفئات"
+            if settings.get("all_classes")
+            else "، ".join(arabic_name(name) for name in (selected or []))
+        )
+        lines.extend(
+            (
+                f"عتبة الثقة: {settings.get('conf')}",
+                f"حجم الإدخال: {settings.get('imgsz')}",
+                f"الفئات: {class_text or '—'}",
+            )
+        )
+    return lines
 
 
 def generate_pdf_report(result: dict, destination: Path | None = None) -> Path:
@@ -175,52 +268,23 @@ def generate_pdf_report(result: dict, destination: Path | None = None) -> Path:
     pdf.add_page()
 
     def write_ar(text: str, size: int = 12, height: int = 8) -> None:
-        # multi_cell leaves the cursor on the right edge with shaped Arabic.
-        pdf.set_x(pdf.l_margin)
+        # Shape each wrapped logical line. Shaping the whole paragraph first
+        # lets multi_cell split a colon onto the next visual line.
         pdf.set_font("AppFont", size=size)
-        pdf.multi_cell(0, height, shape_arabic(text), align="R")
+        width = pdf.epw
+        for line in wrap_logical_line(text, width, pdf.get_string_width):
+            pdf.set_x(pdf.l_margin)
+            pdf.cell(width, height, shape_arabic(line), align="R", new_x="LMARGIN", new_y="NEXT")
 
     write_ar("تقرير نظام كشف وتتبع الأجسام", size=18, height=12)
     pdf.ln(2)
-    paragraphs = [
-        "هذا التقرير مبني على قياسات جلسة المعالجة الحالية فقط.",
-        f"المصدر: {result.get('source_name', '—')}",
-        f"نوع المصدر: {result.get('source_type', '—')}",
-        f"الأبعاد: {result.get('width', 0)} × {result.get('height', 0)}",
-        f"معدل إطارات الفيديو: {format_fps(result.get('video_fps'))}",
-        f"مدة الفيديو: {format_duration(result.get('video_duration_sec'))}",
-        f"الإطارات المعالجة: {int(result.get('processed_frames') or 0)} من {int(result.get('total_frames') or 0)}",
-        f"بداية المعالجة: {result.get('started_at', '—')}",
-        f"نهاية المعالجة: {result.get('finished_at', '—')}",
-        f"مدة المعالجة الفعلية: {format_duration(result.get('processing_time_sec'))}",
-        f"زمن حساب الرؤية: {format_duration(result.get('compute_time_sec'))}",
-        f"متوسط سرعة المعالجة مع الواجهة: {format_fps(result.get('avg_processing_fps'))} إطار/ث",
-        f"سرعة خوارزمية الرؤية: {format_fps(result.get('algorithm_fps'))} إطار/ث",
-        f"جهاز التنفيذ: {result.get('device', 'cpu')}",
-        f"إجمالي الاكتشافات عبر الإطارات: {int(result.get('total_detections') or 0)}",
-        f"المسارات الفريدة: {int(result.get('unique_tracks') or 0)}",
-        f"الأشخاص: {int(result.get('people') or 0)}",
-        f"المركبات: {int(result.get('vehicles') or 0)}",
-        f"السيارات: {int(result.get('cars') or 0)}",
-        f"الدراجات النارية: {int(result.get('motorcycles') or 0)}",
-        f"الحافلات والشاحنات: {int(result.get('buses_trucks') or 0)}",
-        f"أحداث عبور الخط: {int(result.get('crossing_total') or 0)}",
-    ]
-    for paragraph in paragraphs:
+    for paragraph in report_paragraphs(result):
         write_ar(paragraph)
     pdf.ln(2)
     write_ar(
         "طرح الخلفية يكتشف مناطق متحركة ولا يعرف نوعها. YOLO يتعرف على فئات الأجسام حتى إن كانت ثابتة. "
         "السرعة بالكيلومتر في الساعة تقديرية ولا تُعد قياساً حقيقياً إلا بعد معايرة الكاميرا ومعرفة مسافة حقيقية في المشهد."
     )
-    settings = result.get("settings") or {}
-    if settings:
-        pdf.ln(1)
-        selected = settings.get("classes")
-        class_text = "كل الفئات" if settings.get("all_classes") else "، ".join(arabic_name(name) for name in (selected or []))
-        write_ar(
-            f"عتبة الثقة: {settings.get('conf')}، حجم الإدخال: {settings.get('imgsz')}، الفئات: {class_text or '—'}"
-        )
 
     def add_image(title: str, image_path: Path) -> None:
         if not image_path.is_file():

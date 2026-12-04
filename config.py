@@ -188,12 +188,13 @@ DETECTION_CSV_FIELDS = [
     "speed_kmh_est",
 ]
 
-# Optional demo clip from Intel's public sample-videos repository.
-# Pinned commit so the demo clip cannot change out from under the app.
+# Eye-level street clip (pedestrians, cars, a bicycle) from a Pexels video,
+# re-encoded and pinned to a commit. The old Intel parking clip is top-down
+# and gives poor COCO detections.
 SAMPLE_TRAFFIC_URL = (
-    "https://github.com/intel-iot-devkit/sample-videos/raw/"
-    "57978890822836f2b4743852f04f62fc511757e4/"
-    "person-bicycle-car-detection.mp4"
+    "https://github.com/aparsoft/yolo-streamlit-detection-tracking/raw/"
+    "9881d53e80abcbc84cf69c6dd41c67e054f94a50/"
+    "videos/pedestrians_summer_street.mp4"
 )
 SAMPLE_TRAFFIC_PATH = ASSETS_DIR / "sample_traffic.mp4"
 

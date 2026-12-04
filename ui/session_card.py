@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from modules.filenames import display_filename
 from modules.formatting import format_count, format_fps
 
 _BADGES = {
@@ -28,13 +29,7 @@ def display_source(value: str | None, limit: int = 26) -> str | None:
     text = str(value).strip()
     if not text:
         return None
-    if "://" in text:
-        label = text.split("?")[0].rstrip("/").split("/")[-1] or text
-    elif "/" in text or "\\" in text:
-        label = text.replace("\\", "/").rstrip("/").split("/")[-1]
-    else:
-        label = text
-    label = shorten_label(label, limit)
+    label = shorten_label(display_filename(text), limit)
     return label or None
 
 
