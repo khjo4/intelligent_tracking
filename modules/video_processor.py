@@ -181,6 +181,17 @@ def _load_index(directory: Path) -> dict[str, dict]:
     return cleaned
 
 
+def forget_upload(path: str | Path) -> None:
+    """Drop one upload from the content index after the file itself is removed."""
+    file_path = Path(path)
+    directory = file_path.parent
+    index = _load_index(directory)
+    filename = file_path.name
+    kept = {key: value for key, value in index.items() if value.get("name") != filename}
+    if len(kept) != len(index):
+        _write_index(directory, kept)
+
+
 def _write_index(directory: Path, index: dict[str, dict]) -> None:
     path = directory / _INDEX_NAME
     temporary = directory / f".{_INDEX_NAME}.{uuid.uuid4().hex}.tmp"
@@ -789,6 +800,16 @@ class StreamProcessor:
         self.counts_csv = CSV_DIR / f"counts_{self._stamp}.csv"
         write_counts_csv(self.counts_csv, result)
         result["counts_csv"] = str(self.counts_csv)
+        source_path = str(self.source) if self.source_type == "file" else ""
+        result["source_path"] = source_path
+        manifest = CSV_DIR / f"session_{self._stamp}.json"
+        manifest.write_text(
+            json.dumps(
+                {"stamp": self._stamp, "source_type": self.source_type, "source_path": source_path},
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
         return result
 
     def _release_writer(self) -> None:

@@ -9,8 +9,19 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from config import REPORTS_DIR, VIDEOS_DIR, arabic_name, direction_label
+from config import (
+    CSV_DIR,
+    FRAMES_DIR,
+    HEATMAPS_DIR,
+    OUTPUTS_DIR,
+    REPORTS_DIR,
+    UPLOADS_DIR,
+    VIDEOS_DIR,
+    arabic_name,
+    direction_label,
+)
 from modules.errors import ExportError
+from modules.history_cleanup import clear_deleted_session, delete_history_entry
 from modules.report_generator import generate_pdf_report
 from ui.charts import class_bar, class_pie, direction_chart, timeline_chart
 from ui.downloads import download_button, existing_file
@@ -220,7 +231,41 @@ def _render_current(result: dict | None) -> None:
         download_button(st.session_state.last_report, "تنزيل تقرير PDF")
 
 
+def _history_roots() -> tuple[Path, ...]:
+    return (UPLOADS_DIR, OUTPUTS_DIR, REPORTS_DIR)
+
+
+def _delete_history(video: Path | None, report: Path | None) -> None:
+    removed = delete_history_entry(
+        video,
+        report,
+        videos_dir=VIDEOS_DIR,
+        csv_dir=CSV_DIR,
+        frames_dir=FRAMES_DIR,
+        heatmaps_dir=HEATMAPS_DIR,
+        reports_dir=REPORTS_DIR,
+        uploads_dir=UPLOADS_DIR,
+        roots=_history_roots(),
+    )
+    clear_deleted_session(st.session_state, removed)
+    st.session_state.history_notice = "تم حذف الفيديو وملفاته."
+    st.rerun()
+
+
+def _confirm_delete(token: str, video: Path | None, report: Path | None) -> None:
+    with st.popover("حذف"):
+        st.markdown(
+            '<p dir="rtl">هل أنت متأكد من حذف هذا الفيديو؟ لا يمكن التراجع</p>',
+            unsafe_allow_html=True,
+        )
+        if st.button("حذف", key=f"confirm_delete_{token}", type="primary"):
+            _delete_history(video, report)
+
+
 def _render_history() -> None:
+    notice = st.session_state.pop("history_notice", None)
+    if notice:
+        st.success(str(notice))
     items, orphans = list_saved_media()
     if not items and not orphans:
         st.info("لا توجد فيديوهات معالجة في مجلد المخرجات بعد.")
@@ -239,10 +284,12 @@ def _render_history() -> None:
                 download_button(report, "تنزيل تقرير PDF", key_prefix=f"hist_r_{index}")
             else:
                 st.caption("لا يوجد تقرير PDF مرتبط بهذا الفيديو.")
+            _confirm_delete(video.stem, video, report)
     if orphans:
         st.subheader("تقارير بلا فيديو مطابق")
         for index, report in enumerate(orphans):
             download_button(report, f"تنزيل {report.name}", key_prefix=f"hist_o_{index}")
+            _confirm_delete(f"report_{report.stem}", None, report)
 
 
 def render() -> None:
