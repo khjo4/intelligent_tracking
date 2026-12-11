@@ -37,17 +37,13 @@ def arabic_font_path() -> str | None:
 
 @lru_cache(maxsize=4)
 def _find_font(candidates: tuple[str, ...]) -> str | None:
-    try:
-        from PIL import ImageFont
-    except ImportError:
-        return None
     for raw in candidates:
         path = Path(raw)
         try:
             if not path.is_file() or path.stat().st_size <= 0:
                 continue
             load_font(str(path), 12)
-        except (OSError, ValueError):
+        except (OSError, ValueError, ImportError):
             continue
         return str(path)
     return None

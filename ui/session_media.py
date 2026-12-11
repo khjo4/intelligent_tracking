@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import html
 from pathlib import Path
 
 import streamlit as st
 
 from modules.errors import VideoOpenError
-from modules.video_processor import probe_video
+from modules.video_processor import display_video_name, probe_video
 
 
 def remember_video(path: str | Path, *, label: str | None = None):
@@ -21,7 +22,7 @@ def remember_video(path: str | Path, *, label: str | None = None):
     if label:
         st.session_state.video_label = label
     else:
-        st.session_state.video_label = Path(resolved).name
+        st.session_state.video_label = display_video_name(resolved)
     return meta
 
 
@@ -69,7 +70,7 @@ def link_page(key: str, label: str) -> None:
         st.caption(label)
         return
     # Prefer switch_page: page_link conflicts with the local pages/ folder.
-    if st.button(label, key=f"goto_{key}_{label}", use_container_width=True):
+    if st.button(label, key=f"goto_{key}_{label}", width='stretch'):
         st.switch_page(page)
 
 
@@ -84,12 +85,17 @@ def render_session_bar(
 
     bits: list[str] = []
     if path:
-        name = st.session_state.get("video_label") or Path(path).name
+        internal = Path(path).name
+        friendly = display_video_name(path)
+        label = st.session_state.get("video_label")
+        name = label if label and label not in {internal, friendly} else (friendly or internal)
         frames = getattr(meta, "frame_count", None) if meta is not None else None
-        if frames:
-            bits.append(f"الفيديو المشترك: {name} ({int(frames)} إطار)")
-        else:
-            bits.append(f"الفيديو المشترك: {name}")
+        detail = f" ({int(frames)} إطار)" if frames else ""
+        st.markdown(
+            f'<p class="session-line" dir="rtl">الفيديو المشترك: '
+            f'<bdi dir="ltr">{html.escape(str(name))}</bdi>{html.escape(detail)}</p>',
+            unsafe_allow_html=True,
+        )
     elif need_video:
         bits.append("لا يوجد فيديو مشترك بعد.")
 

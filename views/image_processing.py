@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import cv2
 import numpy as np
 import streamlit as st
@@ -16,6 +14,7 @@ from modules.image_filters import apply_filter
 from modules.morphology import apply_morphology
 from modules.optical_flow import farneback_visual, lucas_kanade_visual, to_gray
 from modules.video_processor import (
+    display_video_name,
     is_allowed_video_name,
     read_frame_at,
     read_frames,
@@ -77,9 +76,9 @@ def render(*, embedded: bool = False) -> None:
     video_path, dip_meta = get_shared_video()
     if video_path:
         if dip_meta is not None and getattr(dip_meta, "frame_count", 0):
-            st.caption(f"{Path(video_path).name} — {int(dip_meta.frame_count)} إطار")
+            st.caption(f"{display_video_name(video_path)} — {int(dip_meta.frame_count)} إطار")
         else:
-            st.caption(Path(video_path).name)
+            st.caption(display_video_name(video_path))
     image = _load_uploaded_image(image_file) if image_file is not None else None
 
     filters_tab, morph_tab, background_tab, flow_tab, contour_tab = st.tabs(
@@ -87,25 +86,33 @@ def render(*, embedded: bool = False) -> None:
     )
 
     with filters_tab:
-        st.caption("Gaussian للتنعيم، Median للضوضاء، Bilateral للحفاظ على الحواف.")
+        st.caption("غاوسي (Gaussian) للتنعيم، وسيط (Median) للضوضاء، وثنائي الجانب (Bilateral) للحفاظ على الحواف.")
         if image is None and video_path:
             image = _safe_frame(video_path, 0)
         if image is None:
             st.info("ارفع صورة أو فيديو.")
         else:
-            kind = st.selectbox("المرشح", ["gaussian", "median", "bilateral"], format_func=lambda n: n)
+            kind = st.selectbox(
+                "المرشح",
+                ["gaussian", "median", "bilateral"],
+                format_func=lambda name: {
+                    "gaussian": "غاوسي (Gaussian)",
+                    "median": "وسيط (Median)",
+                    "bilateral": "ثنائي الجانب (Bilateral)",
+                }[name],
+            )
             params = {
-                "gaussian_ksize": st.slider("حجم Gaussian", 1, 31, 5, 2),
-                "gaussian_sigma": st.slider("سيجما", 0.0, 10.0, 1.0, 0.5),
-                "median_ksize": st.slider("حجم Median", 3, 31, 5, 2),
-                "bilateral_d": st.slider("قطر Bilateral", 1, 25, 9, 2),
-                "bilateral_sigma_color": st.slider("سيجما اللون", 10.0, 200.0, 75.0, 5.0),
-                "bilateral_sigma_space": st.slider("سيجما المسافة", 10.0, 200.0, 75.0, 5.0),
+                "gaussian_ksize": st.slider("حجم النواة (Gaussian)", 1, 31, 5, 2),
+                "gaussian_sigma": st.slider("سيجما (Gaussian)", 0.0, 10.0, 1.0, 0.5),
+                "median_ksize": st.slider("حجم النواة (Median)", 3, 31, 5, 2),
+                "bilateral_d": st.slider("قطر المرشح (Bilateral)", 1, 25, 9, 2),
+                "bilateral_sigma_color": st.slider("سيجما اللون (Sigma Color)", 10.0, 200.0, 75.0, 5.0),
+                "bilateral_sigma_space": st.slider("سيجما المسافة (Sigma Space)", 10.0, 200.0, 75.0, 5.0),
             }
             filtered = apply_filter(image, kind, params)
             c1, c2 = st.columns(2)
-            c1.image(bgr_to_rgb(image), caption="الأصل", use_container_width=True)
-            c2.image(bgr_to_rgb(filtered), caption="بعد المرشح", use_container_width=True)
+            c1.image(bgr_to_rgb(image), caption="الأصل", width='stretch')
+            c2.image(bgr_to_rgb(filtered), caption="بعد المرشح", width='stretch')
 
     with morph_tab:
         st.caption("تآكل، تمدد، فتح، وإغلاق.")
@@ -125,17 +132,17 @@ def render(*, embedded: bool = False) -> None:
             before = int(np.count_nonzero(binary))
             after = int(np.count_nonzero(result))
             c1, c2 = st.columns(2)
-            c1.image(binary, caption=f"ثنائي — بكسل أبيض: {before}", use_container_width=True)
-            c2.image(result, caption=f"بعد العملية — بكسل أبيض: {after}", use_container_width=True)
+            c1.image(binary, caption=f"ثنائي — بكسل أبيض: {before}", width='stretch')
+            c2.image(result, caption=f"بعد العملية — بكسل أبيض: {after}", width='stretch')
 
     with background_tab:
-        st.caption("MOG2 و KNN يحددان البكسلات المتحركة، من غير تصنيف الجسم.")
+        st.caption("خليط غاوسي (MOG2) وأقرب الجيران (KNN) يحددان البكسلات المتحركة، من غير تصنيف الجسم.")
         if not video_path:
             st.info("طرح الخلفية يحتاج فيديو.")
         else:
             count = st.slider("عدد الإطارات", 10, 80, 30, key="bg_frames")
             history = st.slider("طول التاريخ", 10, 200, 40, key="bg_hist")
-            if st.button("تشغيل MOG2 و KNN على العينة"):
+            if st.button("تشغيل طرح الخلفية (MOG2) و (KNN)"):
                 frames = read_frames(video_path, count)
                 models = BackgroundModels(history=history, var_threshold=16, detect_shadows=True)
                 mog2 = knn = None
@@ -153,11 +160,11 @@ def render(*, embedded: bool = False) -> None:
             if preview:
                 st.caption(f"{preview['used']} إطار")
                 c1, c2, c3 = st.columns(3)
-                c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار الأخير", use_container_width=True)
-                c2.image(preview["mog2"], caption=f"MOG2 — {preview['mog2_pixels']} بكسل", use_container_width=True)
-                c3.image(preview["knn"], caption=f"KNN — {preview['knn_pixels']} بكسل", use_container_width=True)
+                c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار الأخير", width='stretch')
+                c2.image(preview["mog2"], caption=f"MOG2 — {preview['mog2_pixels']} بكسل", width='stretch')
+                c3.image(preview["knn"], caption=f"KNN — {preview['knn_pixels']} بكسل", width='stretch')
                 difference = cv2.absdiff(preview["mog2"], preview["knn"])
-                st.image(difference, caption=f"الفرق المطلق بين القناعين — {int(np.count_nonzero(difference))} بكسل مختلف", use_container_width=True)
+                st.image(difference, caption=f"الفرق المطلق بين القناعين — {int(np.count_nonzero(difference))} بكسل مختلف", width='stretch')
 
     with flow_tab:
         st.caption(
@@ -211,22 +218,22 @@ def render(*, embedded: bool = False) -> None:
                 c1.image(
                     bgr_to_rgb(preview["first"]),
                     caption=f"إطار {start}",
-                    use_container_width=True,
+                    width='stretch',
                 )
                 c2.image(
                     bgr_to_rgb(preview["second"]),
                     caption=f"إطار {start + 1}",
-                    use_container_width=True,
+                    width='stretch',
                 )
                 c3.image(
                     bgr_to_rgb(preview["farneback"]),
                     caption=f"Farneback — متوسط المقدار {preview['mean_mag']:.2f}",
-                    use_container_width=True,
+                    width='stretch',
                 )
                 c4.image(
                     bgr_to_rgb(preview["luke"]),
                     caption=f"Lucas-Kanade — متجهات {preview['vectors']}",
-                    use_container_width=True,
+                    width='stretch',
                 )
 
     with contour_tab:
@@ -255,6 +262,6 @@ def render(*, embedded: bool = False) -> None:
             if preview:
                 st.caption(f"عدد المناطق بعد الترشيح: {preview['count']}")
                 c1, c2, c3 = st.columns(3)
-                c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار", use_container_width=True)
-                c2.image(preview["mask"], caption="القناع بعد الفتح", use_container_width=True)
-                c3.image(bgr_to_rgb(preview["drawn"]), caption="مربعات الحركة", use_container_width=True)
+                c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار", width='stretch')
+                c2.image(preview["mask"], caption="القناع بعد الفتح", width='stretch')
+                c3.image(bgr_to_rgb(preview["drawn"]), caption="مربعات الحركة", width='stretch')

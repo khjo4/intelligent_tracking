@@ -71,6 +71,11 @@ def frame_layout(has_annotated: bool, has_mask: bool, has_flow: bool) -> str:
     return "full"
 
 
+def job_is_active(job) -> bool:
+    """True while a job is running or paused and should own the top of the page."""
+    return job is not None and getattr(job, "status", None) in {"running", "paused"}
+
+
 def hide_source_preview(job) -> bool:
     """Hide the raw file preview while that file is the active job."""
     return (
@@ -151,25 +156,54 @@ class LiveMonitor:
                 _show_single_frame(annotated, mask, flow)
                 return
             left, right = st.columns(2)
-            left.image(bgr_to_rgb(annotated), caption="الإطار المعالج", use_container_width=True)
+            left.image(bgr_to_rgb(annotated), caption="الإطار المعالج", width='stretch')
             if mask is not None:
-                right.image(mask, caption="قناع المقدمة", use_container_width=True)
+                right.image(mask, caption="قناع المقدمة", width='stretch')
             else:
-                right.image(bgr_to_rgb(flow), caption="التدفق البصري", use_container_width=True)
+                right.image(bgr_to_rgb(flow), caption="التدفق البصري", width='stretch')
 
 
 def _show_single_frame(annotated, mask, flow) -> None:
     if annotated is not None:
-        st.image(bgr_to_rgb(annotated), caption="الإطار المعالج", use_container_width=True)
+        st.image(bgr_to_rgb(annotated), caption="الإطار المعالج", width='stretch')
     elif mask is not None:
-        st.image(mask, caption="قناع المقدمة", use_container_width=True)
+        st.image(mask, caption="قناع المقدمة", width='stretch')
     elif flow is not None:
-        st.image(bgr_to_rgb(flow), caption="التدفق البصري", use_container_width=True)
+        st.image(bgr_to_rgb(flow), caption="التدفق البصري", width='stretch')
 
 
 def render_monitor(job) -> None:
     """Show the live frame above the measurements."""
     LiveMonitor().paint(job)
+
+
+@st.fragment(run_every=0.2)
+def _live_camera_fragment(key_prefix: str) -> None:
+    """Advance a live camera without rerunning the rest of the page.
+
+    A full ``st.rerun`` on every frame is what fades the whole interface in
+    and out. This fragment replaces only its own frame and metrics.
+    """
+    _ = key_prefix
+    job = get_job()
+    if job is None or getattr(job, "status", None) != "running":
+        return
+    if getattr(job, "source_type", None) == "file":
+        return
+    monitor = LiveMonitor()
+    try:
+        if getattr(job, "last_annotated", None) is not None:
+            monitor.paint(job, details=False)
+        finished = advance_live_chunk(job, 1, lambda current: monitor.paint(current, details=False))
+        monitor.paint(job, details=True)
+    except Exception as exc:
+        _fail(job, exc)
+        st.rerun()
+        return
+    if finished or get_job() is None:
+        if get_job() is not None:
+            finalize_job(job)
+        st.rerun()
 
 
 def _open_report_button(key_prefix: str) -> None:
@@ -190,7 +224,7 @@ def render_saved_output(result: dict, *, key_prefix: str) -> None:
         download_button(result["output_video"], "تنزيل الفيديو المعالج", key_prefix=key_prefix)
     snapshot = existing_file(result.get("snapshot"))
     if snapshot is not None:
-        st.image(str(snapshot), caption="آخر إطار محفوظ", use_container_width=True)
+        st.image(str(snapshot), caption="آخر إطار محفوظ", width='stretch')
     _open_report_button(key_prefix)
 
 
@@ -212,6 +246,7 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
     start = c1.button(
         "بدء",
         key=f"{key_prefix}_start",
+        type="primary",
         disabled=start_disabled(ready=ready, running=running, paused=paused),
     )
     pause = c2.button("إيقاف مؤقت", key=f"{key_prefix}_pause", disabled=not running)
@@ -254,6 +289,10 @@ def render_runner(expected_type: str, source, ready: bool, key_prefix: str) -> N
     if job.status == "paused":
         render_monitor(job)
         st.info("متوقف مؤقتاً.")
+        return
+
+    if job.status == "running" and getattr(job, "source_type", None) != "file":
+        _live_camera_fragment(key_prefix)
         return
 
     if job.status == "running":

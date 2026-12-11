@@ -288,8 +288,9 @@ def test_timeline_and_idle_tracks_stay_bounded():
     assert counter.unique_total == 0
     assert len(counter._observations) <= 2
     analyzer = MotionAnalyzer(max_active_tracks=2, idle_frames=5)
-    analyzer.update(1, (0.0, 0.0), 0.0, 1, "car", None)
-    analyzer.update(2, (5.0, 0.0), 0.1, 2, "person", None)
+    for frame in range(5):
+        analyzer.update(1, (0.0, 0.0), 0.0, frame, "car", None)
+        analyzer.update(2, (5.0, 0.0), 0.1, frame, "person", None)
     analyzer.update(3, (9.0, 1.0), 0.2, 30, "bus", None)
     assert 1 not in analyzer.first_center
     assert 3 in analyzer.first_center
@@ -319,7 +320,8 @@ def test_job_registry_closes_stale_and_disconnected_sessions(monkeypatch: pytest
 
 def test_sample_download_streams_and_is_pinned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert "/raw/master/" not in SAMPLE_TRAFFIC_URL
-    assert "57978890822836f2b4743852f04f62fc511757e4" in SAMPLE_TRAFFIC_URL
+    assert "9881d53e80abcbc84cf69c6dd41c67e054f94a50" in SAMPLE_TRAFFIC_URL
+    assert "pedestrians_summer_street.mp4" in SAMPLE_TRAFFIC_URL
 
     class Large:
         headers = {"Content-Length": str(MAX_SAMPLE_BYTES + 1)}

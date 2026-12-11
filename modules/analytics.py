@@ -24,7 +24,3 @@ def primary_metrics(result: dict) -> list[tuple[str, str]]:
         ("مدة المعالجة", format_duration(result.get("processing_time_sec"))),
     ]
 
-
-def has_measured_results(result: dict | None) -> bool:
-    """True only when at least one frame was actually processed."""
-    return bool(result) and int(result.get("processed_frames") or 0) > 0

@@ -8,6 +8,7 @@ import shutil
 import threading
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from config import ALLOWED_MODEL_NAMES, MODELS_DIR, PROJECT_ROOT
@@ -15,6 +16,49 @@ from modules.datatypes import Detection
 from modules.errors import ModelLoadError, ModelPathError
 
 logger = logging.getLogger(__name__)
+
+
+def coerce_bgr_uint8(frame: np.ndarray) -> np.ndarray:
+    """Return a contiguous BGR ``uint8`` image.
+
+    Ultralytics treats a numpy frame as BGR and swaps the channels itself.
+    A float array, a gray frame, or a 4-channel OpenCV frame (BGRA) otherwise
+    reaches the model with the wrong colors, and the names it returns are not
+    the objects in the scene. A 3-channel ``uint8`` frame is left in BGR;
+    OpenCV already decoded it that way.
+    """
+    image = np.asarray(frame)
+    if image.ndim == 2:
+        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+    elif image.ndim == 3 and image.shape[2] == 4:
+        image = cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
+    elif image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError("الإطار يجب أن يكون صورة ملونة")
+    if image.dtype != np.uint8:
+        values = image.astype(np.float32)
+        peak = float(np.nanmax(values)) if values.size else 0.0
+        if peak <= 1.0:
+            values = values * 255.0
+        image = np.clip(values, 0, 255).astype(np.uint8)
+    return np.ascontiguousarray(image)
+
+
+def class_name_from_model(names, class_id: int | None) -> str:
+    """Look up one id in ``model.names``. The id is not a position in a filtered list."""
+    if class_id is None:
+        return "unknown"
+    index = int(class_id)
+    if isinstance(names, dict):
+        return str(names.get(index, index))
+    if isinstance(names, (list, tuple)) and 0 <= index < len(names):
+        return str(names[index])
+    return str(index)
+
+
+def _as_numpy(value) -> np.ndarray:
+    if hasattr(value, "detach"):
+        value = value.detach().cpu().numpy()
+    return np.asarray(value)
 _DETECTORS: dict[str, "ObjectDetector"] = {}
 _REGISTRY_LOCK = threading.Lock()
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.pt$")
@@ -135,13 +179,7 @@ class ObjectDetector:
         """Resolve a class index through the loaded model names."""
         if class_id is None or self._model is None:
             return "unknown"
-        names = self._model.names
-        index = int(class_id)
-        if isinstance(names, dict):
-            return str(names.get(index, index))
-        if 0 <= index < len(names):
-            return str(names[index])
-        return str(index)
+        return class_name_from_model(self._model.names, class_id)
 
     def _indices(self, class_names: list[str] | None) -> list[int] | None:
         if class_names is None:
@@ -177,11 +215,13 @@ class ObjectDetector:
         """
         if class_names is not None and len(class_names) == 0:
             return []
+        image = coerce_bgr_uint8(frame)
         with self._lock:
             self._load_unlocked()
             indices = self._indices(class_names)
             if class_names is not None and not indices:
                 return []
+            allowed_ids = None if indices is None else set(indices)
             device = resolve_device(prefer_gpu)
             self.last_device = "cuda" if device == "0" else "cpu"
             kwargs = {
@@ -192,24 +232,32 @@ class ObjectDetector:
                 "verbose": False,
             }
             if indices is not None:
-                kwargs["classes"] = indices
-            results = self._model.predict(frame, **kwargs)
+                # These are ids in model.names, not positions in the selected-name list.
+                kwargs["classes"] = list(indices)
+            results = self._model.predict(image, **kwargs)
             if not results:
                 return []
             boxes = results[0].boxes
             if boxes is None or len(boxes) == 0:
                 return []
-            xyxy = boxes.xyxy.detach().cpu().numpy()
-            scores = boxes.conf.detach().cpu().numpy()
-            classes = boxes.cls.detach().cpu().numpy().astype(int)
+            xyxy = _as_numpy(boxes.xyxy)
+            scores = _as_numpy(boxes.conf)
+            classes = _as_numpy(boxes.cls)
             detections: list[Detection] = []
+            requested = None if class_names is None else {str(name).strip().casefold() for name in class_names}
             for box, score, class_id in zip(xyxy, scores, classes):
-                name = self.class_name(int(class_id))
+                cid = int(class_id)
+                if allowed_ids is not None and cid not in allowed_ids:
+                    # A filter index (0 = first selected name) must not be read as a COCO id.
+                    continue
+                name = self.class_name(cid)
+                if requested is not None and name.strip().casefold() not in requested:
+                    continue
                 detections.append(
                     Detection(
                         xyxy=(float(box[0]), float(box[1]), float(box[2]), float(box[3])),
                         confidence=float(score),
-                        class_id=int(class_id),
+                        class_id=cid,
                         class_name=name,
                     )
                 )

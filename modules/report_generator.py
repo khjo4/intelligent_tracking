@@ -57,64 +57,116 @@ def write_counts_csv(path: str | Path, result: dict) -> Path:
     return destination
 
 
+def matplotlib_shapes_arabic() -> bool:
+    """True when matplotlib applies bidi and joining while drawing text.
+
+    Matplotlib 3.6 and later lay Arabic out through libraqm (``FT2Font._layout``).
+    Passing an already reshaped visual string through that layout reverses it and
+    draws the letters disconnected.
+    """
+    try:
+        from matplotlib.ft2font import FT2Font
+    except ImportError:
+        return False
+    return callable(getattr(FT2Font, "_layout", None))
+
+
+def chart_text(text: str) -> str:
+    """Text stored on a matplotlib artist.
+
+    Current matplotlib shapes logical Arabic itself, so the chart receives the
+    original string. A build without that layout still needs the visual form.
+    """
+    value = "" if text is None else str(text)
+    if matplotlib_shapes_arabic():
+        return value
+    return shape_arabic(value)
+
+
 def _font_properties():
     path = arabic_font_path()
     if not path:
         return None
     font_manager.fontManager.addfont(path)
-    # Arabic faces often omit Latin punctuation. Fall back to DejaVu for those glyphs.
+    # Logical Arabic is shaped by the Arabic face. DejaVu supplies parentheses
+    # and other Latin glyphs that some Arabic fonts do not include.
     name = font_manager.FontProperties(fname=path).get_name()
-    return font_manager.FontProperties(family=[name, "DejaVu Sans", "sans-serif"])
+    return font_manager.FontProperties(family=[name, "DejaVu Sans"])
 
 
 def _style_axis(axis, prop) -> None:
+    """Apply one Arabic font to the title, axes, ticks, and legend."""
     if prop is None:
         return
+    for text in (axis.title, axis.xaxis.label, axis.yaxis.label):
+        text.set_fontproperties(prop)
     for label in axis.get_xticklabels() + axis.get_yticklabels():
         label.set_fontproperties(prop)
+    legend = axis.get_legend()
+    if legend is None:
+        return
+    for text in legend.get_texts():
+        text.set_fontproperties(prop)
+    title = legend.get_title()
+    if title is not None:
+        title.set_fontproperties(prop)
 
 
-def _save_bar(path: Path, labels: list[str], values: list[float], title: str, prop) -> None:
+def _bar_figure(labels: list[str], values: list[float], title: str, prop):
     figure, axis = plt.subplots(figsize=(8, 4.2))
     axis.bar(range(len(values)), values, color="#2F6FED")
     axis.set_xticks(range(len(labels)))
-    shaped = [shape_arabic(label) for label in labels]
-    axis.set_xticklabels(shaped, rotation=25, ha="right")
-    axis.set_title(shape_arabic(title), fontproperties=prop)
+    axis.set_xticklabels([chart_text(label) for label in labels], rotation=25, ha="right")
+    axis.set_title(chart_text(title), fontproperties=prop)
     _style_axis(axis, prop)
     figure.tight_layout()
+    return figure
+
+
+def _save_bar(path: Path, labels: list[str], values: list[float], title: str, prop) -> None:
+    figure = _bar_figure(labels, values, title, prop)
     figure.savefig(path, dpi=120)
     plt.close(figure)
 
 
-def _save_pie(path: Path, labels: list[str], values: list[float], title: str, prop) -> None:
+def _pie_figure(labels: list[str], values: list[float], title: str, prop):
     figure, axis = plt.subplots(figsize=(6.5, 4.5))
     axis.pie(
         values,
-        labels=[shape_arabic(label) for label in labels],
+        labels=[chart_text(label) for label in labels],
         autopct="%1.0f%%",
         textprops={"fontproperties": prop} if prop is not None else None,
     )
-    axis.set_title(shape_arabic(title), fontproperties=prop)
+    axis.set_title(chart_text(title), fontproperties=prop)
     figure.tight_layout()
+    return figure
+
+
+def _save_pie(path: Path, labels: list[str], values: list[float], title: str, prop) -> None:
+    figure = _pie_figure(labels, values, title, prop)
     figure.savefig(path, dpi=120)
     plt.close(figure)
 
 
-def _save_line(path: Path, timeline: list[dict], prop) -> None:
+def _line_figure(timeline: list[dict], prop):
     figure, axis = plt.subplots(figsize=(8, 4.2))
     times = [float(row.get("time_sec", 0)) for row in timeline]
-    axis.plot(times, [row.get("detections", 0) for row in timeline], label=shape_arabic("اكتشافات الإطار"))
-    axis.plot(times, [row.get("unique_cumulative", 0) for row in timeline], label=shape_arabic("المسارات التراكمية"))
-    axis.set_xlabel(shape_arabic("الزمن (ثانية)"), fontproperties=prop)
-    axis.set_ylabel(shape_arabic("العدد"), fontproperties=prop)
-    axis.set_title(shape_arabic("العد عبر الزمن"), fontproperties=prop)
+    axis.plot(times, [row.get("detections", 0) for row in timeline], label=chart_text("اكتشافات الإطار"))
+    axis.plot(times, [row.get("unique_cumulative", 0) for row in timeline], label=chart_text("المسارات التراكمية"))
+    axis.set_xlabel(chart_text("الزمن (ثانية)"), fontproperties=prop)
+    axis.set_ylabel(chart_text("العدد"), fontproperties=prop)
+    axis.set_title(chart_text("العد عبر الزمن"), fontproperties=prop)
     legend = axis.legend()
     if prop is not None:
         for text in legend.get_texts():
             text.set_fontproperties(prop)
     _style_axis(axis, prop)
     figure.tight_layout()
+    return figure
+
+
+def _save_line(path: Path, timeline: list[dict], prop) -> None:
+    figure = _line_figure(timeline, prop)
     figure.savefig(path, dpi=120)
     plt.close(figure)
 
@@ -131,9 +183,10 @@ def chart_images(result: dict, folder: Path) -> list[tuple[str, Path]]:
         bar_path = folder / "classes_bar.png"
         pie_path = folder / "classes_pie.png"
         _save_bar(bar_path, labels, values, "الأجسام الفريدة حسب الفئة", prop)
-        _save_pie(pie_path, labels, values, "توزيع الفئات الفريدة", prop)
         created.append(("توزيع الفئات", bar_path))
-        created.append(("المخطط الدائري", pie_path))
+        if len(unique_counts) >= 2:
+            _save_pie(pie_path, labels, values, "توزيع الفئات الفريدة", prop)
+            created.append(("المخطط الدائري", pie_path))
     directions = {key: int(value) for key, value in (result.get("direction_counts") or {}).items() if int(value) > 0}
     if directions:
         path = folder / "directions.png"
@@ -153,38 +206,201 @@ def chart_images(result: dict, folder: Path) -> list[tuple[str, Path]]:
     return created
 
 
-def generate_pdf_report(result: dict, destination: Path | None = None) -> Path:
-    """Build a PDF report. The file is refused when nothing was processed."""
-    if not result or int(result.get("processed_frames") or 0) <= 0:
-        raise ExportError("لا توجد نتائج معالجة كافية لإنشاء التقرير")
-    font_path = arabic_font_path()
-    if not font_path:
-        raise ExportError("لم يتم العثور على خط عربي مثل Tahoma أو Arial لإنشاء ملف PDF")
-    ensure_dirs()
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    target = destination or (REPORTS_DIR / f"report_{stamp}.pdf")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    chart_dir = target.parent / f"charts_{stamp}"
-    charts = chart_images(result, chart_dir)
+# Viewers paint these as stray marks beside colons and numbers. Keep them out of drawn text.
+_BIDI_MARKS = dict.fromkeys(
+    map(ord, "\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"),
+    None,
+)
 
-    from fpdf import FPDF
 
-    pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=15)
-    pdf.add_font("AppFont", "", font_path)
-    pdf.add_page()
+def strip_bidi_marks(text: str) -> str:
+    return str(text).translate(_BIDI_MARKS)
 
-    def write_ar(text: str, size: int = 12, height: int = 8) -> None:
-        # multi_cell leaves the cursor on the right edge with shaped Arabic.
-        pdf.set_x(pdf.l_margin)
-        pdf.set_font("AppFont", size=size)
-        pdf.multi_cell(0, height, shape_arabic(text), align="R")
 
-    write_ar("تقرير نظام كشف وتتبع الأجسام", size=18, height=12)
-    pdf.ln(2)
-    paragraphs = [
+def prepare_mixed_line(text: str) -> str:
+    """Logical line with bidi control marks removed.
+
+    Times stay in clock order because the label and the value are drawn as
+    separate runs, not because LRM or RLM characters are embedded in the line.
+    """
+    return strip_bidi_marks(text)
+
+
+def _is_arabic_char(char: str) -> bool:
+    code = ord(char)
+    return (
+        0x0600 <= code <= 0x06FF
+        or 0x0750 <= code <= 0x077F
+        or 0x08A0 <= code <= 0x08FF
+        or 0xFB50 <= code <= 0xFDFF
+        or 0xFE70 <= code <= 0xFEFF
+        or char in "،؛؟"
+    )
+
+
+def _run_kind(char: str) -> str | None:
+    """Arabic and Latin/digits are strong. Punctuation stays with the current run."""
+    if char.isspace() or char in "/\\-–—.,:;×xX()[]":
+        return None
+    if _is_arabic_char(char):
+        return "rtl"
+    return "ltr"
+
+
+def _value_runs(value: str) -> list[tuple[str, str]]:
+    """Split a value into Arabic runs and left-to-right runs such as ``00:28``."""
+    runs: list[tuple[str, str]] = []
+    buf: list[str] = []
+    kind: str | None = None
+    for char in value:
+        current = _run_kind(char)
+        if current is None or current == kind or kind is None:
+            if kind is None and current is not None:
+                kind = current
+            buf.append(char)
+            continue
+        text = "".join(buf).strip()
+        if text:
+            runs.append((kind, text))
+        kind = current
+        buf = [char]
+    if kind is not None:
+        text = "".join(buf).strip()
+        if text:
+            runs.append((kind, text))
+    return runs
+
+
+def line_runs(text: str) -> list[tuple[str, str]]:
+    """Runs for one PDF line, label on the right and the value to its left.
+
+    A line without a colon stays one Arabic run. A ``label: value`` line is not
+    passed through the bidi algorithm as a single string, so a timestamp cannot
+    flip and no control mark is drawn.
+    """
+    raw = strip_bidi_marks(text).strip()
+    if not raw:
+        return []
+    if ":" not in raw:
+        return [("rtl", raw)]
+    label, value = raw.split(":", 1)
+    label = label.strip()
+    value = value.strip()
+    if not label:
+        return [("rtl", raw)]
+    runs: list[tuple[str, str]] = [("rtl", f"{label}:")]
+    runs.extend(_value_runs(value))
+    return runs
+
+
+def pdf_draw_strings(text: str) -> list[str]:
+    """Exact strings painted for one logical line. Control marks are never included."""
+    shown: list[str] = []
+    for kind, value in line_runs(text):
+        shown.append(shape_arabic(value) if kind == "rtl" else value)
+    return shown
+
+
+def _latin_font_path() -> str | None:
+    """A face that can draw filenames and other Latin values."""
+    import matplotlib
+
+    candidates = (
+        Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf",
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        Path(r"C:\Windows\Fonts\arial.ttf"),
+    )
+    for path in candidates:
+        if path.is_file() and path.stat().st_size > 0:
+            return str(path)
+    return None
+
+
+def _font_covers(path: str, text: str) -> bool:
+    from matplotlib.ft2font import FT2Font
+
+    font = FT2Font(path)
+    return all(char.isspace() or font.get_char_index(ord(char)) != 0 for char in text)
+
+
+def _draw_pdf_runs(
+    pdf,
+    strings: list[str],
+    width: float,
+    height: int,
+    *,
+    arabic_font: str,
+    latin_font: str | None,
+    size: int,
+) -> None:
+    """Paint runs from the right edge. The first string is the rightmost."""
+    if not strings:
+        pdf.ln(height)
+        return
+    gap = 1.2
+    faces: list[str] = []
+    widths: list[float] = []
+    for item in strings:
+        use_latin = bool(latin_font) and not _font_covers(arabic_font, item)
+        face = "LatinFont" if use_latin else "AppFont"
+        pdf.set_font(face, size=size)
+        faces.append(face)
+        widths.append(pdf.get_string_width(item))
+    y = pdf.get_y()
+    x = pdf.l_margin + width
+    for item, item_width, face in zip(strings, widths, faces):
+        x -= item_width
+        if x < pdf.l_margin:
+            x = pdf.l_margin
+        pdf.set_xy(x, y)
+        pdf.set_font(face, size=size)
+        pdf.cell(item_width, height, item)
+        x -= gap
+    pdf.set_xy(pdf.l_margin, y + height)
+
+
+def wrap_logical_line(text: str, width: float, measure) -> list[str]:
+    """Wrap logical text before bidi, so a colon is not stranded on the next line."""
+    words = prepare_mixed_line(text).split(" ")
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        if not word:
+            continue
+        trial = word if not current else f"{current} {word}"
+        try:
+            fits = float(measure(trial)) <= float(width)
+        except (TypeError, ValueError):
+            fits = True
+        if fits or not current:
+            current = trial
+        else:
+            lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines or [""]
+
+
+def report_source_label(result: dict) -> str:
+    """Filename only. Full upload paths are not printed in the PDF."""
+    raw = result.get("source_name")
+    if raw is None or not str(raw).strip():
+        return "—"
+    text = str(raw).strip()
+    if text.startswith("webcam:"):
+        return text
+    from modules.video_processor import display_video_name
+
+    name = display_video_name(text)
+    return name or "—"
+
+
+def report_paragraphs(result: dict) -> list[str]:
+    """Logical Arabic lines for the PDF, before shaping and wrapping."""
+    lines = [
         "هذا التقرير مبني على قياسات جلسة المعالجة الحالية فقط.",
-        f"المصدر: {result.get('source_name', '—')}",
+        f"المصدر: {report_source_label(result)}",
         f"نوع المصدر: {result.get('source_type', '—')}",
         f"الأبعاد: {result.get('width', 0)} × {result.get('height', 0)}",
         f"معدل إطارات الفيديو: {format_fps(result.get('video_fps'))}",
@@ -206,21 +422,75 @@ def generate_pdf_report(result: dict, destination: Path | None = None) -> Path:
         f"الحافلات والشاحنات: {int(result.get('buses_trucks') or 0)}",
         f"أحداث عبور الخط: {int(result.get('crossing_total') or 0)}",
     ]
-    for paragraph in paragraphs:
+    settings = result.get("settings") or {}
+    if settings:
+        selected = settings.get("classes")
+        class_text = (
+            "كل الفئات"
+            if settings.get("all_classes")
+            else "، ".join(arabic_name(name) for name in (selected or []))
+        )
+        lines.extend(
+            (
+                f"عتبة الثقة: {settings.get('conf')}",
+                f"حجم الإدخال: {settings.get('imgsz')}",
+                f"الفئات: {class_text or '—'}",
+            )
+        )
+    return lines
+
+
+def generate_pdf_report(result: dict, destination: Path | None = None) -> Path:
+    """Build a PDF report. The file is refused when nothing was processed."""
+    if not result or int(result.get("processed_frames") or 0) <= 0:
+        raise ExportError("لا توجد نتائج معالجة كافية لإنشاء التقرير")
+    font_path = arabic_font_path()
+    if not font_path:
+        raise ExportError("لم يتم العثور على خط عربي مثل Tahoma أو Arial لإنشاء ملف PDF")
+    ensure_dirs()
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    target = destination or (REPORTS_DIR / f"report_{stamp}.pdf")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    chart_dir = target.parent / f"charts_{stamp}"
+    charts = chart_images(result, chart_dir)
+
+    from fpdf import FPDF
+
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_font("AppFont", "", font_path)
+    latin_font = _latin_font_path()
+    if latin_font and latin_font != font_path:
+        pdf.add_font("LatinFont", "", latin_font)
+    else:
+        latin_font = None
+    pdf.add_page()
+
+    def write_ar(text: str, size: int = 12, height: int = 8) -> None:
+        # Wrap the logical line first, then paint each run. A label and its
+        # value are separate cells, so times stay in clock order without LRM/RLM.
+        pdf.set_font("AppFont", size=size)
+        width = pdf.epw
+        for line in wrap_logical_line(text, width, pdf.get_string_width):
+            _draw_pdf_runs(
+                pdf,
+                pdf_draw_strings(line),
+                width,
+                height,
+                arabic_font=font_path,
+                latin_font=latin_font,
+                size=size,
+            )
+
+    write_ar("تقرير نظام كشف وتتبع الأجسام", size=18, height=12)
+    pdf.ln(2)
+    for paragraph in report_paragraphs(result):
         write_ar(paragraph)
     pdf.ln(2)
     write_ar(
         "طرح الخلفية يكتشف مناطق متحركة ولا يعرف نوعها. YOLO يتعرف على فئات الأجسام حتى إن كانت ثابتة. "
         "السرعة بالكيلومتر في الساعة تقديرية ولا تُعد قياساً حقيقياً إلا بعد معايرة الكاميرا ومعرفة مسافة حقيقية في المشهد."
     )
-    settings = result.get("settings") or {}
-    if settings:
-        pdf.ln(1)
-        selected = settings.get("classes")
-        class_text = "كل الفئات" if settings.get("all_classes") else "، ".join(arabic_name(name) for name in (selected or []))
-        write_ar(
-            f"عتبة الثقة: {settings.get('conf')}، حجم الإدخال: {settings.get('imgsz')}، الفئات: {class_text or '—'}"
-        )
 
     def add_image(title: str, image_path: Path) -> None:
         if not image_path.is_file():

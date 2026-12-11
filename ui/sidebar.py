@@ -7,7 +7,14 @@ import html
 import streamlit as st
 
 from ui.jobs import get_job
-from ui.presets import PRESETS, matching_preset_id, preset_view, presets_locked, write_preset
+from ui.presets import (
+    PRESETS,
+    matching_preset_id,
+    preset_view,
+    presets_locked,
+    unavailable_preset_message,
+    write_preset,
+)
 from ui.runner import finalize_job
 from ui.session_card import summarize_session
 
@@ -31,7 +38,7 @@ def render_presets(locked: bool) -> None:
             help=preset["help"],
             type="primary" if active == preset["id"] else "secondary",
             disabled=locked,
-            use_container_width=True,
+            width='stretch',
             on_click=_apply_preset,
             args=(preset["id"],),
         )
@@ -69,7 +76,9 @@ def _summary_for(job) -> dict:
 
 def _card_html(summary: dict) -> str:
     source = summary.get("source")
-    source_html = f'<p class="side-source">{html.escape(source)}</p>' if source else ""
+    source_html = (
+        f'<p class="side-source"><bdi dir="ltr">{html.escape(source)}</bdi></p>' if source else ""
+    )
     metrics = summary.get("metrics") or ()
     metric_html = ""
     if metrics:
@@ -92,12 +101,16 @@ def render_session_card(job) -> None:
     st.markdown(_card_html(_summary_for(job)), unsafe_allow_html=True)
 
 
-def render_sidebar() -> None:
-    """Title, presets, and session card. Visible on every page."""
+def render_sidebar(*, show_presets: bool = True) -> None:
+    """Title, session card, and — on the analysis page — the presets."""
     job = get_job()
     locked = presets_locked(job)
     st.markdown("### نظام ذكي لكشف وتتبع الأجسام")
-    render_presets(locked)
+    if show_presets:
+        render_presets(locked)
+        missing = unavailable_preset_message("accurate")
+        if missing:
+            st.warning(missing)
     render_session_card(job)
     if locked and st.button("إيقاف", key="sidebar_stop"):
         finalize_job(job)

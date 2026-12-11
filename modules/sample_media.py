@@ -58,13 +58,34 @@ def generate_motion_sample(
     return destination
 
 
+def sample_is_ready(path: Path) -> bool:
+    """True when a previous download is already a usable video file."""
+    try:
+        return path.is_file() and path.stat().st_size >= MIN_SAMPLE_BYTES
+    except OSError:
+        return False
+
+
+def ensure_traffic_sample(destination: Path | None = None, timeout: int = 60) -> Path:
+    """Return the street sample, downloading it once into ``assets``."""
+    target = Path(destination or SAMPLE_TRAFFIC_PATH)
+    if sample_is_ready(target):
+        return target
+    return download_traffic_sample(target, timeout=timeout)
+
+
 def download_traffic_sample(destination: Path | None = None, timeout: int = 60) -> Path:
-    """Download the public Intel sample clip used only as a real-object demo.
+    """Download the pinned street-level clip used as a real-object demo.
+
+    A file that is already present and large enough is reused. The clip is
+    stored under ``assets`` and is not copied into ``uploads``.
 
     The body is streamed and discarded as soon as it exceeds the size cap,
     so a hostile or unexpected response is not buffered in memory.
     """
     target = Path(destination or SAMPLE_TRAFFIC_PATH)
+    if sample_is_ready(target):
+        return target
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(target.suffix + ".part")
     request = urllib.request.Request(

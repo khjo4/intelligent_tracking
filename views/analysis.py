@@ -8,11 +8,11 @@ import streamlit as st
 
 from config import ALLOWED_VIDEO_EXTENSIONS, ASSETS_DIR, SAMPLE_TRAFFIC_PATH, UPLOADS_DIR, ensure_dirs
 from modules.errors import AppError, VideoOpenError
-from modules.sample_media import download_traffic_sample, generate_motion_sample
-from modules.video_processor import save_upload
+from modules.sample_media import ensure_traffic_sample, generate_motion_sample
+from modules.video_processor import display_video_name, save_upload
 from ui.downloads import existing_file
 from ui.jobs import get_job
-from ui.runner import hide_source_preview, render_runner
+from ui.runner import hide_source_preview, job_is_active, render_runner
 from ui.session_media import get_shared_video, remember_video, render_session_bar
 from ui.settings_panel import render_settings
 from ui.theme import page_header
@@ -68,7 +68,7 @@ def _show_metadata() -> None:
     c3.metric("العرض", str(meta.width))
     c4.metric("الارتفاع", str(meta.height))
     c5.metric("عدد الإطارات", str(meta.frame_count or "غير معروف"))
-    st.caption(f"الترميز: {meta.fourcc} — الملف: {Path(meta.path).name}")
+    st.caption(f"الترميز: {meta.fourcc} — الملف: {display_video_name(meta.path)}")
 
 
 def _render_video_source() -> str | None:
@@ -98,27 +98,36 @@ def _render_video_source() -> str | None:
         st.selectbox(
             "فيديو مرفوع سابقاً",
             options=options,
-            format_func=lambda value: "اختر فيديو محفوظاً" if not value else Path(value).name,
+            format_func=lambda value: "اختر فيديو محفوظاً" if not value else display_video_name(value),
             key="saved_upload_pick",
             on_change=_use_saved_upload,
         )
         if st.session_state.get("upload_pick_error"):
             st.error(str(st.session_state.upload_pick_error))
 
+    st.caption(
+        "عينة الشارع بمستوى النظر وفيها مشاة ومركبات، وهي المناسبة لكشف YOLO. "
+        "فيديو الحركة الاصطناعي مربع ودائرة فقط، لطرح الخلفية والتدفق، وليس لكشف YOLO."
+    )
     action_a, action_b = st.columns(2)
-    if action_a.button("إنشاء فيديو حركة اصطناعي", key="analysis_synthetic"):
+    if action_a.button(
+        "فيديو حركة اصطناعي (طرح الخلفية فقط)",
+        key="analysis_synthetic",
+        help="ليس لفئات YOLO. المربع والدائرة لتجربة الحركة وطرح الخلفية.",
+    ):
         try:
             path = generate_motion_sample(ASSETS_DIR / "synthetic_motion.avi")
-            remember_video(path, label="حركة اصطناعية")
-            st.success("تم إنشاء فيديو تجريبي. الأشكال فيه ليست أجساماً يعرفها YOLO.")
-        except Exception as exc:
+            remember_video(path, label="حركة اصطناعية — طرح الخلفية فقط")
+            st.success("تم إنشاء فيديو الحركة. هو لطرح الخلفية والتدفق فقط، وYOLO لا يتعرّف على أشكاله.")
+        except (OSError, RuntimeError) as exc:
             st.error(f"تعذر إنشاء الفيديو الاصطناعي: {exc}")
-    sample_label = "استخدام العينة المرورية المحفوظة" if SAMPLE_TRAFFIC_PATH.is_file() else "تنزيل عينة مرورية للتجربة"
-    if action_b.button(sample_label, key="analysis_sample"):
+    sample_ready = SAMPLE_TRAFFIC_PATH.is_file() and SAMPLE_TRAFFIC_PATH.stat().st_size > 100_000
+    sample_label = "استخدام عينة الشارع المحفوظة" if sample_ready else "تنزيل عينة شارع (مشاة ومركبات)"
+    if action_b.button(sample_label, key="analysis_sample", help="مقطع بمستوى النظر لشارع فيه مشاة ومركبات."):
         try:
-            path = SAMPLE_TRAFFIC_PATH if SAMPLE_TRAFFIC_PATH.is_file() else download_traffic_sample()
-            remember_video(path, label="عينة مرورية")
-            st.success("تم اختيار عينة المرور.")
+            path = ensure_traffic_sample()
+            remember_video(path, label="عينة شارع")
+            st.success("تم اختيار عينة الشارع. الملف يُعاد استخدامه ولا يُنسخ إلى مجلد الرفع.")
         except (VideoOpenError, OSError, RuntimeError) as exc:
             st.error(str(exc))
 
@@ -136,9 +145,32 @@ def _render_video_source() -> str | None:
     return path
 
 
+def _render_active_runner(job) -> None:
+    """Transport, progress, and the live frame for the job that is already open."""
+    if getattr(job, "source_type", None) == "webcam":
+        render_runner("webcam", 0, ready=True, key_prefix="webcam")
+        return
+    path, _meta = get_shared_video()
+    render_runner("file", path or getattr(job, "source", None), ready=bool(path or getattr(job, "source", None)), key_prefix="file")
+
+
 def render() -> None:
-    page_header("التحليل", "ملف فيديو أو كاميرا مباشرة")
     ensure_dirs()
+    job = get_job()
+    if job_is_active(job):
+        page_header("التحليل", "المعالجة الجارية")
+        _render_active_runner(job)
+        with st.expander("الإعدادات ومعلومات المصدر", expanded=False):
+            render_session_bar()
+            st.caption("الإعدادات مقفلة لهذه المهمة. غيّرها هنا لتُطبَّق على التحليل التالي.")
+            render_settings()
+            if getattr(job, "source_type", None) == "webcam":
+                st.caption("المصدر الحالي: كاميرا اللابتوب.")
+            else:
+                _render_video_source()
+        return
+
+    page_header("التحليل", "ملف فيديو أو كاميرا مباشرة")
     render_session_bar()
     st.caption("الإعدادات مشتركة بين التبويبين، وتُثبَّت عند الضغط على بدء.")
     render_settings()

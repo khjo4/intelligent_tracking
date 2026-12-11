@@ -20,6 +20,35 @@ PALETTE = (
 )
 
 
+def draw_counting_line(
+    frame: np.ndarray,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+) -> np.ndarray:
+    """Draw a normalized counting line on a copy of ``frame``.
+
+    Coordinates run from 0 to 1. ``x`` is left to right and ``y`` is top to bottom.
+    """
+    image = np.ascontiguousarray(frame).copy()
+    height, width = image.shape[:2]
+
+    def point(x: float, y: float) -> tuple[int, int]:
+        px = int(round(float(x) * max(width - 1, 1)))
+        py = int(round(float(y) * max(height - 1, 1)))
+        return min(max(px, 0), max(width - 1, 0)), min(max(py, 0), max(height - 1, 0))
+
+    start = point(x1, y1)
+    end = point(x2, y2)
+    thickness = max(2, int(round(width / 320)))
+    cv2.line(image, start, end, (40, 220, 255), thickness, lineType=cv2.LINE_AA)
+    radius = max(4, thickness * 2)
+    cv2.circle(image, start, radius, (80, 220, 120), -1, lineType=cv2.LINE_AA)
+    cv2.circle(image, end, radius, (60, 140, 255), -1, lineType=cv2.LINE_AA)
+    return image
+
+
 def color_for(track_id: int) -> tuple[int, int, int]:
     """Return a stable BGR color for a track identity."""
     return PALETTE[int(track_id) % len(PALETTE)]

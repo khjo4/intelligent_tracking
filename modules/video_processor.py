@@ -38,6 +38,7 @@ from config import (
     ensure_dirs,
 )
 from modules.errors import CameraError, VideoOpenError
+from modules.filenames import display_filename
 from modules.pipeline import FramePipeline
 
 logger = logging.getLogger(__name__)
@@ -172,8 +173,23 @@ def _load_index(directory: Path) -> dict[str, dict]:
     cleaned: dict[str, dict] = {}
     for key, value in payload.items():
         if isinstance(value, dict) and value.get("name"):
-            cleaned[str(key)] = {"name": str(value["name"]), "size": int(value.get("size") or 0)}
+            record = {"name": str(value["name"]), "size": int(value.get("size") or 0)}
+            original = value.get("original")
+            if original:
+                record["original"] = Path(str(original)).name
+            cleaned[str(key)] = record
     return cleaned
+
+
+def forget_upload(path: str | Path) -> None:
+    """Drop one upload from the content index after the file itself is removed."""
+    file_path = Path(path)
+    directory = file_path.parent
+    index = _load_index(directory)
+    filename = file_path.name
+    kept = {key: value for key, value in index.items() if value.get("name") != filename}
+    if len(kept) != len(index):
+        _write_index(directory, kept)
 
 
 def _write_index(directory: Path, index: dict[str, dict]) -> None:
@@ -181,6 +197,27 @@ def _write_index(directory: Path, index: dict[str, dict]) -> None:
     temporary = directory / f".{_INDEX_NAME}.{uuid.uuid4().hex}.tmp"
     temporary.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
     os.replace(temporary, path)
+
+
+def display_video_name(value: str | Path | None) -> str:
+    """Original upload name when the content index knows it, else the readable tail."""
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if not text:
+        return ""
+    path = Path(text)
+    leaf = path.name or display_filename(text)
+    parent = path.parent
+    if str(parent) not in {"", "."}:
+        try:
+            index = _load_index(parent)
+        except OSError:
+            index = {}
+        for entry in index.values():
+            if entry.get("name") == leaf and entry.get("original"):
+                return str(entry["original"])
+    return display_filename(text) or leaf
 
 
 def is_allowed_video_name(name: str) -> bool:
@@ -229,7 +266,11 @@ def save_upload(data, original_name: str, directory: Path, *, chunk_size: int = 
                     return current
             destination = _unique_destination(directory, stem, suffix)
             os.replace(temp_path, destination)
-            index[file_hash] = {"name": destination.name, "size": total}
+            index[file_hash] = {
+                "name": destination.name,
+                "size": total,
+                "original": Path(original_name or "").name or stem,
+            }
             _write_index(directory, index)
     except VideoOpenError:
         temp_path.unlink(missing_ok=True)
@@ -365,6 +406,7 @@ def open_webcam(index: int) -> cv2.VideoCapture:
         capture.release()
         raise CameraError("تعذر فتح الكاميرا. تأكد من توصيلها ومن أنها غير مستخدمة في تطبيق آخر")
     capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    capture.set(cv2.CAP_PROP_CONVERT_RGB, 1)
     return capture
 
 
@@ -392,6 +434,7 @@ def open_ip_camera(url: str) -> cv2.VideoCapture:
             "ومن أن تطبيق بث الكاميرا يعمل"
         )
     capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    capture.set(cv2.CAP_PROP_CONVERT_RGB, 1)
     return capture
 
 
@@ -407,6 +450,7 @@ def test_source(source, source_type: str) -> tuple[bool, str, np.ndarray | None]
             if not capture.isOpened():
                 capture.release()
                 raise VideoOpenError("تعذر فتح ملف الفيديو")
+            capture.set(cv2.CAP_PROP_CONVERT_RGB, 1)
     except (CameraError, VideoOpenError) as exc:
         return False, str(exc), None
     try:
@@ -416,16 +460,6 @@ def test_source(source, source_type: str) -> tuple[bool, str, np.ndarray | None]
         return True, "تم الاتصال وقراءة إطار بنجاح", frame
     finally:
         capture.release()
-
-
-def scan_webcams(max_index: int = 4) -> list[int]:
-    """Return camera indexes that produce a frame. Missing cameras are skipped."""
-    available = []
-    for index in range(max(0, int(max_index)) + 1):
-        ok, _message, frame = test_source(index, "webcam")
-        if ok and frame is not None:
-            available.append(index)
-    return available
 
 
 def open_writer(path: Path, fps: float, width: int, height: int) -> tuple[cv2.VideoWriter, Path]:
@@ -589,7 +623,7 @@ class StreamProcessor:
         text = str(self.source)
         if self.source_type == "ip" or "://" in text:
             return redact_stream_url(text)
-        return text
+        return display_video_name(text) or Path(text).name
 
     def _open_capture(self) -> None:
         if self.source_type == "file":
@@ -766,6 +800,16 @@ class StreamProcessor:
         self.counts_csv = CSV_DIR / f"counts_{self._stamp}.csv"
         write_counts_csv(self.counts_csv, result)
         result["counts_csv"] = str(self.counts_csv)
+        source_path = str(self.source) if self.source_type == "file" else ""
+        result["source_path"] = source_path
+        manifest = CSV_DIR / f"session_{self._stamp}.json"
+        manifest.write_text(
+            json.dumps(
+                {"stamp": self._stamp, "source_type": self.source_type, "source_path": source_path},
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
         return result
 
     def _release_writer(self) -> None:
