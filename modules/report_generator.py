@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -62,16 +63,26 @@ def _font_properties():
     if not path:
         return None
     font_manager.fontManager.addfont(path)
-    # Arabic faces often omit Latin punctuation. Fall back to DejaVu for those glyphs.
-    name = font_manager.FontProperties(fname=path).get_name()
-    return font_manager.FontProperties(family=[name, "DejaVu Sans", "sans-serif"])
+    # One Arabic face. A Latin fallback splits presentation forms and disconnects letters.
+    return font_manager.FontProperties(fname=path)
 
 
 def _style_axis(axis, prop) -> None:
+    """Apply one Arabic font to the title, axes, ticks, and legend."""
     if prop is None:
         return
+    for text in (axis.title, axis.xaxis.label, axis.yaxis.label):
+        text.set_fontproperties(prop)
     for label in axis.get_xticklabels() + axis.get_yticklabels():
         label.set_fontproperties(prop)
+    legend = axis.get_legend()
+    if legend is None:
+        return
+    for text in legend.get_texts():
+        text.set_fontproperties(prop)
+    title = legend.get_title()
+    if title is not None:
+        title.set_fontproperties(prop)
 
 
 def _save_bar(path: Path, labels: list[str], values: list[float], title: str, prop) -> None:
@@ -154,13 +165,18 @@ def chart_images(result: dict, folder: Path) -> list[tuple[str, Path]]:
     return created
 
 
-def prepare_mixed_line(text: str) -> str:
-    """Keep a colon with the Arabic label when the line is reshaped.
+# Times and dates must stay left-to-right. A bare colon inside RTL text swaps 00:28 into 28:00.
+_LTR_NUMBER = re.compile(r"[0-9]+(?:[:./\-][0-9]+)+|[0-9]+(?:\.[0-9]+)?")
 
-    Explicit LRI/PDI isolates are rejected by the installed bidi library, so
-    the colon gets a right-to-left mark instead.
+
+def prepare_mixed_line(text: str) -> str:
+    """Keep label colons with the Arabic word and numeric runs in LTR order.
+
+    Left-to-right marks wrap each number or timestamp. python-bidi rejects LRI
+    isolates, so the marks are LRM characters.
     """
-    return str(text).replace(":", ":\u200f")
+    value = re.sub(r":(?!\d)", ":\u200f", str(text))
+    return _LTR_NUMBER.sub(lambda match: "\u200e" + match.group(0) + "\u200e", value)
 
 
 def wrap_logical_line(text: str, width: float, measure) -> list[str]:

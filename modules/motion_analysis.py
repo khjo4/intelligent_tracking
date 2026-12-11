@@ -226,7 +226,7 @@ class MotionAnalyzer:
 
     def _finalize_track(self, track_id: int) -> None:
         first = self.first_center.get(track_id)
-        if first is not None:
+        if first is not None and self.observations.get(track_id, 0) >= MIN_TRACK_OBSERVATIONS:
             last = self.last_center.get(track_id, first)
             self._final_directions[estimate_direction([first, last])] += 1
         self.trails.pop(track_id, None)
@@ -243,9 +243,15 @@ class MotionAnalyzer:
         return path_speed_px_per_sec(self.trails.get(track_id, []), self.times.get(track_id, []))
 
     def direction_counts(self) -> dict[str, int]:
-        """Count each track once by its overall displacement."""
+        """Count each confirmed track once by its overall displacement.
+
+        Tracks with fewer than ``MIN_TRACK_OBSERVATIONS`` are ignored, matching
+        the unique-track summary.
+        """
         counts: dict[str, int] = defaultdict(int, self._final_directions)
         for track_id, first in self.first_center.items():
+            if self.observations.get(track_id, 0) < MIN_TRACK_OBSERVATIONS:
+                continue
             last = self.last_center.get(track_id, first)
             counts[estimate_direction([first, last])] += 1
         return dict(counts)

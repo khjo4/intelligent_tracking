@@ -288,8 +288,9 @@ def test_timeline_and_idle_tracks_stay_bounded():
     assert counter.unique_total == 0
     assert len(counter._observations) <= 2
     analyzer = MotionAnalyzer(max_active_tracks=2, idle_frames=5)
-    analyzer.update(1, (0.0, 0.0), 0.0, 1, "car", None)
-    analyzer.update(2, (5.0, 0.0), 0.1, 2, "person", None)
+    for frame in range(5):
+        analyzer.update(1, (0.0, 0.0), 0.0, frame, "car", None)
+        analyzer.update(2, (5.0, 0.0), 0.1, frame, "person", None)
     analyzer.update(3, (9.0, 1.0), 0.2, 30, "bus", None)
     assert 1 not in analyzer.first_center
     assert 3 in analyzer.first_center
