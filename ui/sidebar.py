@@ -38,7 +38,7 @@ def render_presets(locked: bool) -> None:
             help=preset["help"],
             type="primary" if active == preset["id"] else "secondary",
             disabled=locked,
-            use_container_width=True,
+            width='stretch',
             on_click=_apply_preset,
             args=(preset["id"],),
         )

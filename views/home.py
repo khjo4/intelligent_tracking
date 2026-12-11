@@ -95,7 +95,7 @@ def _render_landing() -> None:
                     f'<div class="landing-action-copy" dir="rtl"><b>{title}</b><span>{caption}</span></div>',
                     unsafe_allow_html=True,
                 )
-                if st.button("ابدأ الآن  ←", key=button_key, use_container_width=True):
+                if st.button("ابدأ الآن  ←", key=button_key, width='stretch'):
                     _open_page(page_key)
 
 
@@ -172,7 +172,7 @@ def _render_summary() -> None:
                 column.metric(label, value)
         else:
             st.caption("بدأت المعالجة ولم تُحفظ أرقام بعد.")
-        if st.button("عرض التقرير الكامل", key="home_full_report", use_container_width=True):
+        if st.button("عرض التقرير الكامل", key="home_full_report", width='stretch'):
             _open_page("reports")
 
 
@@ -206,7 +206,7 @@ def _render_about() -> None:
         with st.expander("إصدارات المكتبات", expanded=False):
             st.dataframe(
                 [{"المكتبة": name, "الإصدار": version} for name, version in collect_runtime_info().items()],
-                use_container_width=True,
+                width='stretch',
                 hide_index=True,
             )
 

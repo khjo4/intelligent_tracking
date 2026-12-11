@@ -70,7 +70,7 @@ def link_page(key: str, label: str) -> None:
         st.caption(label)
         return
     # Prefer switch_page: page_link conflicts with the local pages/ folder.
-    if st.button(label, key=f"goto_{key}_{label}", use_container_width=True):
+    if st.button(label, key=f"goto_{key}_{label}", width='stretch'):
         st.switch_page(page)
 
 

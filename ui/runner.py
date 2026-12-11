@@ -156,20 +156,20 @@ class LiveMonitor:
                 _show_single_frame(annotated, mask, flow)
                 return
             left, right = st.columns(2)
-            left.image(bgr_to_rgb(annotated), caption="الإطار المعالج", use_container_width=True)
+            left.image(bgr_to_rgb(annotated), caption="الإطار المعالج", width='stretch')
             if mask is not None:
-                right.image(mask, caption="قناع المقدمة", use_container_width=True)
+                right.image(mask, caption="قناع المقدمة", width='stretch')
             else:
-                right.image(bgr_to_rgb(flow), caption="التدفق البصري", use_container_width=True)
+                right.image(bgr_to_rgb(flow), caption="التدفق البصري", width='stretch')
 
 
 def _show_single_frame(annotated, mask, flow) -> None:
     if annotated is not None:
-        st.image(bgr_to_rgb(annotated), caption="الإطار المعالج", use_container_width=True)
+        st.image(bgr_to_rgb(annotated), caption="الإطار المعالج", width='stretch')
     elif mask is not None:
-        st.image(mask, caption="قناع المقدمة", use_container_width=True)
+        st.image(mask, caption="قناع المقدمة", width='stretch')
     elif flow is not None:
-        st.image(bgr_to_rgb(flow), caption="التدفق البصري", use_container_width=True)
+        st.image(bgr_to_rgb(flow), caption="التدفق البصري", width='stretch')
 
 
 def render_monitor(job) -> None:
@@ -224,7 +224,7 @@ def render_saved_output(result: dict, *, key_prefix: str) -> None:
         download_button(result["output_video"], "تنزيل الفيديو المعالج", key_prefix=key_prefix)
     snapshot = existing_file(result.get("snapshot"))
     if snapshot is not None:
-        st.image(str(snapshot), caption="آخر إطار محفوظ", use_container_width=True)
+        st.image(str(snapshot), caption="آخر إطار محفوظ", width='stretch')
     _open_report_button(key_prefix)
 
 

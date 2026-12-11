@@ -218,8 +218,6 @@ def report_source_label(result: dict) -> str:
 
 def report_paragraphs(result: dict) -> list[str]:
     """Logical Arabic lines for the PDF, before shaping and wrapping."""
-    from modules.formatting import format_duration, format_fps
-
     lines = [
         "هذا التقرير مبني على قياسات جلسة المعالجة الحالية فقط.",
         f"المصدر: {report_source_label(result)}",

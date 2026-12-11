@@ -148,7 +148,7 @@ def _render_tracks(result: dict) -> None:
         return
     with st.expander("المسارات وعبور الخط", expanded=False):
         if tracks:
-            st.dataframe(_direction_table(tracks), use_container_width=True, hide_index=True)
+            st.dataframe(_direction_table(tracks), width='stretch', hide_index=True)
         else:
             st.caption("لم يُسند رقم تتبع بعد.")
         if events:
@@ -159,7 +159,7 @@ def _render_tracks(result: dict) -> None:
                 table[["frame", "track_id", "الفئة", "الاتجاه"]].rename(
                     columns={"frame": "الإطار", "track_id": "المسار"}
                 ),
-                use_container_width=True,
+                width='stretch',
                 hide_index=True,
             )
             st.caption(f"عدد العبور: {int(result.get('crossing_total') or 0)}")
@@ -170,10 +170,10 @@ def _render_tracks(result: dict) -> None:
 def _render_media(result: dict) -> None:
     heatmap = existing_file(result.get("heatmap_png"))
     if heatmap is not None:
-        st.image(str(heatmap), caption="الخريطة الحرارية", use_container_width=True)
+        st.image(str(heatmap), caption="الخريطة الحرارية", width='stretch')
     snapshot = existing_file(result.get("snapshot"))
     if snapshot is not None:
-        st.image(str(snapshot), caption="لقطة الإطار المعالج", use_container_width=True)
+        st.image(str(snapshot), caption="لقطة الإطار المعالج", width='stretch')
 
     st.subheader("التنزيل")
     video = existing_file(result.get("output_video"))
@@ -193,7 +193,7 @@ def _render_media(result: dict) -> None:
             else:
                 st.caption(f"صفوف الاكتشافات المحفوظة: {len(frame)}")
             st.caption("الأعمدة الأساسية أولاً. الملف المنزل يبقي أسماء الأعمدة الإنجليزية.")
-            st.dataframe(format_detections_preview(frame), use_container_width=True, hide_index=True)
+            st.dataframe(format_detections_preview(frame), width='stretch', hide_index=True)
         except (OSError, UnicodeError, ValueError, pd.errors.ParserError) as exc:
             st.warning(f"تعذر عرض جدول الاكتشافات: {exc}")
     if result.get("counts_csv"):
@@ -213,7 +213,7 @@ def _render_current(result: dict | None) -> None:
     for start in range(0, len(shown), 2):
         columns = st.columns(2)
         for column, chart in zip(columns, shown[start : start + 2]):
-            column.plotly_chart(chart, use_container_width=True)
+            column.plotly_chart(chart, width='stretch')
     _render_tracks(result)
     _render_media(result)
 

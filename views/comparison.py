@@ -72,7 +72,7 @@ def render(*, embedded: bool = False) -> None:
                 "إطارات القياس": stats["timed_frames"],
             }
         )
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
     pixels = measured["foreground_pixels"]
     st.write(
         f"بكسلات المقدمة في آخر قناع: MOG2 = {pixels['MOG2']}، KNN = {pixels['KNN']}، "
@@ -82,12 +82,12 @@ def render(*, embedded: bool = False) -> None:
         st.error(f"تعذر كشف YOLO أثناء تجهيز الصورة: {measured['yolo_error']}")
     images = measured["images"]
     c1, c2 = st.columns(2)
-    c1.image(bgr_to_rgb(images["original"]), caption="الإطار الأصلي", use_container_width=True)
-    c2.image(images["mog2"], caption="قناع MOG2", use_container_width=True)
+    c1.image(bgr_to_rgb(images["original"]), caption="الإطار الأصلي", width='stretch')
+    c2.image(images["mog2"], caption="قناع MOG2", width='stretch')
     c3, c4 = st.columns(2)
-    c3.image(images["knn"], caption="قناع KNN", use_container_width=True)
-    c4.image(bgr_to_rgb(images["contours"]), caption="كشف الحركة بالمحيطات", use_container_width=True)
-    st.image(bgr_to_rgb(images["yolo"]), caption="كشف YOLO على الإطار نفسه", use_container_width=True)
+    c3.image(images["knn"], caption="قناع KNN", width='stretch')
+    c4.image(bgr_to_rgb(images["contours"]), caption="كشف الحركة بالمحيطات", width='stretch')
+    st.image(bgr_to_rgb(images["yolo"]), caption="كشف YOLO على الإطار نفسه", width='stretch')
     _explain()
 
 

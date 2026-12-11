@@ -112,7 +112,7 @@ def _counting_line_preview() -> None:
         float(st.session_state.set_line_x2),
         float(st.session_state.set_line_y2),
     )
-    st.image(bgr_to_rgb(drawn), caption="معاينة خط العد على الإطار الأول", use_container_width=True)
+    st.image(bgr_to_rgb(drawn), caption="معاينة خط العد على الإطار الأول", width='stretch')
 
 
 def _render_detection_advanced() -> None:

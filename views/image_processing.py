@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import cv2
 import numpy as np
 import streamlit as st
@@ -113,8 +111,8 @@ def render(*, embedded: bool = False) -> None:
             }
             filtered = apply_filter(image, kind, params)
             c1, c2 = st.columns(2)
-            c1.image(bgr_to_rgb(image), caption="الأصل", use_container_width=True)
-            c2.image(bgr_to_rgb(filtered), caption="بعد المرشح", use_container_width=True)
+            c1.image(bgr_to_rgb(image), caption="الأصل", width='stretch')
+            c2.image(bgr_to_rgb(filtered), caption="بعد المرشح", width='stretch')
 
     with morph_tab:
         st.caption("تآكل، تمدد، فتح، وإغلاق.")
@@ -134,8 +132,8 @@ def render(*, embedded: bool = False) -> None:
             before = int(np.count_nonzero(binary))
             after = int(np.count_nonzero(result))
             c1, c2 = st.columns(2)
-            c1.image(binary, caption=f"ثنائي — بكسل أبيض: {before}", use_container_width=True)
-            c2.image(result, caption=f"بعد العملية — بكسل أبيض: {after}", use_container_width=True)
+            c1.image(binary, caption=f"ثنائي — بكسل أبيض: {before}", width='stretch')
+            c2.image(result, caption=f"بعد العملية — بكسل أبيض: {after}", width='stretch')
 
     with background_tab:
         st.caption("خليط غاوسي (MOG2) وأقرب الجيران (KNN) يحددان البكسلات المتحركة، من غير تصنيف الجسم.")
@@ -162,11 +160,11 @@ def render(*, embedded: bool = False) -> None:
             if preview:
                 st.caption(f"{preview['used']} إطار")
                 c1, c2, c3 = st.columns(3)
-                c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار الأخير", use_container_width=True)
-                c2.image(preview["mog2"], caption=f"MOG2 — {preview['mog2_pixels']} بكسل", use_container_width=True)
-                c3.image(preview["knn"], caption=f"KNN — {preview['knn_pixels']} بكسل", use_container_width=True)
+                c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار الأخير", width='stretch')
+                c2.image(preview["mog2"], caption=f"MOG2 — {preview['mog2_pixels']} بكسل", width='stretch')
+                c3.image(preview["knn"], caption=f"KNN — {preview['knn_pixels']} بكسل", width='stretch')
                 difference = cv2.absdiff(preview["mog2"], preview["knn"])
-                st.image(difference, caption=f"الفرق المطلق بين القناعين — {int(np.count_nonzero(difference))} بكسل مختلف", use_container_width=True)
+                st.image(difference, caption=f"الفرق المطلق بين القناعين — {int(np.count_nonzero(difference))} بكسل مختلف", width='stretch')
 
     with flow_tab:
         st.caption(
@@ -220,22 +218,22 @@ def render(*, embedded: bool = False) -> None:
                 c1.image(
                     bgr_to_rgb(preview["first"]),
                     caption=f"إطار {start}",
-                    use_container_width=True,
+                    width='stretch',
                 )
                 c2.image(
                     bgr_to_rgb(preview["second"]),
                     caption=f"إطار {start + 1}",
-                    use_container_width=True,
+                    width='stretch',
                 )
                 c3.image(
                     bgr_to_rgb(preview["farneback"]),
                     caption=f"Farneback — متوسط المقدار {preview['mean_mag']:.2f}",
-                    use_container_width=True,
+                    width='stretch',
                 )
                 c4.image(
                     bgr_to_rgb(preview["luke"]),
                     caption=f"Lucas-Kanade — متجهات {preview['vectors']}",
-                    use_container_width=True,
+                    width='stretch',
                 )
 
     with contour_tab:
@@ -264,6 +262,6 @@ def render(*, embedded: bool = False) -> None:
             if preview:
                 st.caption(f"عدد المناطق بعد الترشيح: {preview['count']}")
                 c1, c2, c3 = st.columns(3)
-                c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار", use_container_width=True)
-                c2.image(preview["mask"], caption="القناع بعد الفتح", use_container_width=True)
-                c3.image(bgr_to_rgb(preview["drawn"]), caption="مربعات الحركة", use_container_width=True)
+                c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار", width='stretch')
+                c2.image(preview["mask"], caption="القناع بعد الفتح", width='stretch')
+                c3.image(bgr_to_rgb(preview["drawn"]), caption="مربعات الحركة", width='stretch')
