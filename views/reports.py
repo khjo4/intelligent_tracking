@@ -30,6 +30,7 @@ from ui.session_media import render_session_bar
 from ui.theme import page_header
 
 
+# preview_detections_frame: بتقرأ أول صفوف من ملف الاكتشافات CSV بس
 def preview_detections_frame(path: str | Path, nrows: int = 300):
     """Load only the first rows of a detections CSV."""
     return pd.read_csv(path, encoding="utf-8-sig", nrows=int(nrows))
@@ -54,6 +55,7 @@ _PREVIEW_FIELDS = (
 )
 
 
+# _blank_cell: بتحط شرطة «—» بدل الخانات الفاضية
 def _blank_cell(value):
     if value is None:
         return "—"
@@ -68,9 +70,11 @@ def _blank_cell(value):
     return value
 
 
+# format_detections_preview: بتجهّز جدول الاكتشافات بعناوين عربية وترتيب مناسب
 def format_detections_preview(frame: pd.DataFrame) -> pd.DataFrame:
     """Arabic headers, RTL column order, and an em dash instead of None."""
     table = frame.copy()
+    # إذا ما في أعمدة عربية منترجم اسم الفئة والاتجاه
     if "class_name_ar" not in table.columns and "class_name" in table.columns:
         table["class_name_ar"] = table["class_name"].map(arabic_name)
     if "direction_ar" not in table.columns and "direction" in table.columns:
@@ -81,6 +85,7 @@ def format_detections_preview(frame: pd.DataFrame) -> pd.DataFrame:
     return view.map(_blank_cell)
 
 
+# list_saved_media: بتجيب الفيديوهات المعالجة من الأحدث، وبتربط كل فيديو بتقريره
 def list_saved_media(
     videos_dir: Path | None = None,
     reports_dir: Path | None = None,
@@ -106,6 +111,7 @@ def list_saved_media(
     reports.sort(key=lambda path: path.stat().st_mtime, reverse=True)
     used: set[Path] = set()
     items: list[dict] = []
+    # منربط كل فيديو بأقرب تقرير PDF انعمل بعده بوقت قريب
     for video in videos:
         moment = video.stat().st_mtime
         match = None
@@ -114,16 +120,19 @@ def list_saved_media(
             if report in used:
                 continue
             delta = report.stat().st_mtime - moment
+            # التقرير لازم يكون من دقيقتين قبل الفيديو لنص ساعة بعده
             if -120 <= delta <= 1800 and (best is None or abs(delta) < best):
                 best = abs(delta)
                 match = report
         if match is not None:
             used.add(match)
         items.append({"video": video, "report": match, "mtime": moment})
+    # التقارير اللي ما إلها فيديو
     orphans = [path for path in reports if path not in used]
     return items, orphans
 
 
+# _direction_table: بتبني جدول المسارات بالفئة والاتجاه والسرعة
 def _direction_table(rows: list[dict]) -> pd.DataFrame:
     frame = pd.DataFrame(rows)
     if frame.empty:
@@ -141,6 +150,7 @@ def _direction_table(rows: list[dict]) -> pd.DataFrame:
     return frame.rename(columns=columns)[list(columns.values())]
 
 
+# _render_tracks: بتعرض جدول المسارات وجدول عبور الخط
 def _render_tracks(result: dict) -> None:
     tracks = result.get("tracks") or []
     events = result.get("crossing_events") or []
@@ -167,6 +177,7 @@ def _render_tracks(result: dict) -> None:
             st.caption("لا يوجد عبور مسجّل.")
 
 
+# _render_media: بتعرض الخريطة الحرارية واللقطة وأزرار التنزيل
 def _render_media(result: dict) -> None:
     heatmap = existing_file(result.get("heatmap_png"))
     if heatmap is not None:
@@ -184,6 +195,7 @@ def _render_media(result: dict) -> None:
     detections = existing_file(result.get("detections_csv"))
     if result.get("detections_csv"):
         download_button(result["detections_csv"], "تنزيل اكتشافات CSV")
+    # معاينة أول 300 صف من الاكتشافات
     if detections is not None:
         try:
             preview_rows = 300
@@ -200,6 +212,7 @@ def _render_media(result: dict) -> None:
         download_button(result["counts_csv"], "تنزيل إحصاءات العد CSV")
 
 
+# _render_current: بتعرض نتائج الجلسة الحالية: الأرقام والرسوم والتنزيل
 def _render_current(result: dict | None) -> None:
     if not result or not result.get("has_analysis"):
         st.info("لا يوجد تحليل مكتمل. شغّل التحليل ثم ارجع هنا للتنزيل.")
@@ -210,6 +223,7 @@ def _render_current(result: dict | None) -> None:
     shown = [chart for chart in charts if chart is not None]
     if not shown:
         st.caption("لا توجد فئات مكتشفة لرسم التوزيع.")
+    # منعرض الرسوم كل اتنين بصف
     for start in range(0, len(shown), 2):
         columns = st.columns(2)
         for column, chart in zip(columns, shown[start : start + 2]):
@@ -217,6 +231,7 @@ def _render_current(result: dict | None) -> None:
     _render_tracks(result)
     _render_media(result)
 
+    # زر إنشاء تقرير PDF
     if st.button("إنشاء تقرير PDF"):
         try:
             with st.spinner("جاري بناء المخططات والتقرير..."):
@@ -231,10 +246,12 @@ def _render_current(result: dict | None) -> None:
         download_button(st.session_state.last_report, "تنزيل تقرير PDF")
 
 
+# _history_roots: المجلدات المسموح نحذف منها
 def _history_roots() -> tuple[Path, ...]:
     return (UPLOADS_DIR, OUTPUTS_DIR, REPORTS_DIR)
 
 
+# _delete_history: بتحذف الفيديو وكل ملفاته وبتنظف الجلسة
 def _delete_history(video: Path | None, report: Path | None) -> None:
     removed = delete_history_entry(
         video,
@@ -252,6 +269,7 @@ def _delete_history(video: Path | None, report: Path | None) -> None:
     st.rerun()
 
 
+# _confirm_delete: زر حذف مع رسالة تأكيد قبل الحذف
 def _confirm_delete(token: str, video: Path | None, report: Path | None) -> None:
     with st.popover("حذف"):
         st.markdown(
@@ -262,6 +280,7 @@ def _confirm_delete(token: str, video: Path | None, report: Path | None) -> None
             _delete_history(video, report)
 
 
+# _render_history: بتعرض سجل الفيديوهات والتقارير المحفوظة
 def _render_history() -> None:
     notice = st.session_state.pop("history_notice", None)
     if notice:
@@ -285,6 +304,7 @@ def _render_history() -> None:
             else:
                 st.caption("لا يوجد تقرير PDF مرتبط بهذا الفيديو.")
             _confirm_delete(video.stem, video, report)
+    # التقارير اللي ما إلها فيديو مطابق
     if orphans:
         st.subheader("تقارير بلا فيديو مطابق")
         for index, report in enumerate(orphans):
@@ -292,6 +312,7 @@ def _render_history() -> None:
             _confirm_delete(f"report_{report.stem}", None, report)
 
 
+# render: الدالة الرئيسية لصفحة التقارير، فيها تبويبين: الجلسة الحالية والسجل
 def render() -> None:
     page_header("التقارير", "نتائج الجلسة الحالية والسجل")
     render_session_bar(need_result=True)

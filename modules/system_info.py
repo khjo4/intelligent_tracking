@@ -1,5 +1,5 @@
 """Runtime versions and the cached CPU/GPU probe shown on the home page."""
-
+#معلومات عن النظام
 from __future__ import annotations
 
 import functools
@@ -13,7 +13,7 @@ import numpy as np
 from config import ALLOWED_VIDEO_EXTENSIONS, REPORTS_DIR, UPLOADS_DIR, VIDEOS_DIR
 
 
-def collect_runtime_info() -> dict[str, str]:
+def collect_runtime_info() -> dict[str, str]:  # تقرأ إصدارات المكتبات المثبتة
     """Read installed library versions at runtime."""
     info = {
         "Python": platform.python_version(),
@@ -47,7 +47,7 @@ def collect_runtime_info() -> dict[str, str]:
 
 
 @functools.lru_cache(maxsize=1)
-def probe_compute_status() -> dict[str, str]:
+def probe_compute_status() -> dict[str, str]:  # تحدّد حالة المعالج: CPU أو GPU
     """Return CPU or GPU status, computed once per process.
 
     The home page calls this on every rerun. Caching avoids initializing CUDA
@@ -67,7 +67,7 @@ def probe_compute_status() -> dict[str, str]:
         return {"label": "CPU", "detail": "PyTorch غير متاح"}
 
 
-def _count_files(directory: Path, suffixes: set[str] | None) -> int:
+def _count_files(directory: Path, suffixes: set[str] | None) -> int:  # تعدّ الملفات الظاهرة وتتجاهل المخفية
     """Count visible files. Hidden names such as ``.gitkeep`` are skipped."""
     if not directory.is_dir():
         return 0
@@ -88,7 +88,7 @@ def _count_files(directory: Path, suffixes: set[str] | None) -> int:
     return total
 
 
-def storage_counts(
+def storage_counts(  # تعدّ الفيديوهات والتقارير المحفوظة
     uploads: Path | None = None,
     videos: Path | None = None,
     reports: Path | None = None,

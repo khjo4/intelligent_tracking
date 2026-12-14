@@ -1,5 +1,5 @@
 """Timed comparison of background subtraction, contours, and YOLO."""
-
+#مقارنة الطرق الكلاسيكية مع الكاشف
 from __future__ import annotations
 
 import time
@@ -12,7 +12,7 @@ from modules.contour_detection import draw_regions, find_regions
 from modules.morphology import apply_morphology
 
 
-def _time_call(function, frames: list[np.ndarray]) -> tuple[float, float, int]:
+def _time_call(function, frames: list[np.ndarray]) -> tuple[float, float, int]:  # تقيس متوسط زمن المعالجة وعدد الإطارات بالثانية
     """Return mean milliseconds, frames per second, and the number of timed frames."""
     if not frames:
         return 0.0, 0.0, 0
@@ -26,7 +26,7 @@ def _time_call(function, frames: list[np.ndarray]) -> tuple[float, float, int]:
     return mean_ms, fps, count
 
 
-def compare_methods(
+def compare_methods(  # تقارن الطرق الكلاسيكية مع الكاشف على نفس الإطارات
     frames: list[np.ndarray],
     detect_fn,
     *,
@@ -61,7 +61,7 @@ def compare_methods(
 
     contour_model = create_subtractor("MOG2", history=history, var_threshold=16, detect_shadows=True)
 
-    def contour_pipeline(frame: np.ndarray) -> np.ndarray:
+    def contour_pipeline(frame: np.ndarray) -> np.ndarray:  # طريقة الكشف الكلاسيكية: طرح الخلفية ثم فتح القناع ثم المناطق
         mask = foreground_mask(contour_model, frame)
         mask = apply_morphology(mask, "open", 3)
         find_regions(mask, min_area)
@@ -71,7 +71,7 @@ def compare_methods(
         contour_pipeline(frame)
     contour_ms, contour_fps, _timed = _time_call(contour_pipeline, timed_frames)
 
-    def detector_only(frame: np.ndarray):
+    def detector_only(frame: np.ndarray):  # طريقة الكاشف الذكي
         return detect_fn(frame)
 
     yolo_ms, yolo_fps, _timed = _time_call(detector_only, timed_frames)

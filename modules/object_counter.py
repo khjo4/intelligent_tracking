@@ -7,10 +7,10 @@ from collections import defaultdict
 from config import MIN_TRACK_OBSERVATIONS, VEHICLE_CLASSES
 
 
-class ObjectCounter:
+class ObjectCounter:  # تعدّ الكشوفات في الإطار والمسارات الفريدة لكل صنف
     """Count detections per frame and unique track identities per class."""
 
-    def __init__(
+    def __init__(  # تجهّز الأصوات والعدّادات وحدود الذاكرة
         self,
         max_timeline: int = 2000,
         max_seen: int = 8000,
@@ -32,12 +32,12 @@ class ObjectCounter:
         self._idle_frames = max(1, int(idle_frames))
         self._min_observations = max(1, int(min_observations))
 
-    def observe_detection(self, class_name: str) -> None:
+    def observe_detection(self, class_name: str) -> None:  # تعدّ صندوق كشف واحد
         """Count one detection box. The same object is counted on every frame."""
         self.total_detections += 1
         self.frequency[str(class_name)] += 1
 
-    def observe_track(self, track_id: int, class_name: str, frame_idx: int | None = None) -> None:
+    def observe_track(self, track_id: int, class_name: str, frame_idx: int | None = None) -> None:  # تسجّل صوتاً لصنف المسار
         """Record one class vote. The majority is read later, not frozen here."""
         track_id = int(track_id)
         name = str(class_name)
@@ -46,11 +46,11 @@ class ObjectCounter:
         if frame_idx is not None:
             self._last_frame[track_id] = int(frame_idx)
 
-    def is_confirmed(self, track_id: int) -> bool:
+    def is_confirmed(self, track_id: int) -> bool:  # هل للمسار ملاحظات كافية ليُعدّ جسماً حقيقياً؟
         """True once the track has enough observations to be a real object."""
         return int(self._observations.get(int(track_id), 0)) >= self._min_observations
 
-    def majority_class(self, track_id: int) -> str:
+    def majority_class(self, track_id: int) -> str:  # ترجع الصنف الأكثر أصواتاً للمسار
         """Return the class with the most votes, keeping a tie on the previous label."""
         track_id = int(track_id)
         votes = self._votes.get(track_id) or {}
@@ -63,7 +63,7 @@ class ObjectCounter:
         self._stable[track_id] = chosen
         return chosen
 
-    def prune_tracks(self, frame_idx: int) -> None:
+    def prune_tracks(self, frame_idx: int) -> None:  # تنسى المسارات الخاملة بعد أرشفة صنفها
         """Forget idle identities after a confirmed class has been archived.
 
         Confirmed totals stay. A short track that never reached the minimum
@@ -90,7 +90,7 @@ class ObjectCounter:
         for track_id in stale:
             self._archive(track_id)
 
-    def _archive(self, track_id: int) -> None:
+    def _archive(self, track_id: int) -> None:  # تؤرشف صنف المسار المؤكد وتحذف بياناته
         if self.is_confirmed(track_id):
             self._archived_counts[self.majority_class(track_id)] += 1
             self._archived_total += 1
@@ -100,7 +100,7 @@ class ObjectCounter:
         self._last_frame.pop(track_id, None)
 
     @property
-    def class_counts(self) -> dict[str, int]:
+    def class_counts(self) -> dict[str, int]:  # ترجع عدد المسارات المؤكدة لكل صنف
         """Majority class of each confirmed track, including archived ones."""
         counts: dict[str, int] = defaultdict(int, self._archived_counts)
         for track_id, seen in self._observations.items():
@@ -110,15 +110,15 @@ class ObjectCounter:
         return {name: int(value) for name, value in counts.items() if int(value)}
 
     @property
-    def unique_total(self) -> int:
+    def unique_total(self) -> int:  # ترجع مجموع المسارات الفريدة المؤكدة
         live = sum(1 for seen in self._observations.values() if int(seen) >= self._min_observations)
         return self._archived_total + live
 
-    def summary(self) -> dict[str, int]:
+    def summary(self) -> dict[str, int]:  # تجمع الأعداد المطلوبة للوحة النتائج
         """Aggregate the classes required by the dashboard."""
         counts = self.class_counts
 
-        def count(name: str) -> int:
+        def count(name: str) -> int:  # ترجع عدد صنف معيّن
             return int(counts.get(name, 0))
 
         vehicles = sum(count(name) for name in VEHICLE_CLASSES)
@@ -135,7 +135,7 @@ class ObjectCounter:
             "buses_trucks": count("bus") + count("truck"),
         }
 
-    def add_timeline(self, frame_idx: int, timestamp: float, detections_in_frame: int) -> None:
+    def add_timeline(self, frame_idx: int, timestamp: float, detections_in_frame: int) -> None:  # تضيف نقطة قياس لهذا الإطار في الخط الزمني
         """Append one real measurement for this processed frame."""
         if self._origin is None:
             self._origin = float(timestamp)

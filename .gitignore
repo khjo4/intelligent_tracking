@@ -18,3 +18,5 @@ assets/*.avi
 
 *.mp4
 *.avi
+# local launcher
+run.bat

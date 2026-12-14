@@ -1,5 +1,5 @@
 """Small data containers shared by detection and tracking."""
-
+#كشوف الأجسام والمسارات
 from __future__ import annotations
 
 from dataclasses import dataclass

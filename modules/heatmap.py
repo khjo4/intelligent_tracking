@@ -13,7 +13,7 @@ class HeatmapAccumulator:
     image is rendered, so repeated frames do not blur the history more than once.
     """
 
-    def __init__(self, width: int, height: int, scale: float = 0.25) -> None:
+    def __init__(self, width: int, height: int, scale: float = 0.25) -> None:  # تجهّز مصفوفة التجميع بحجم مصغّر
         self.source_width = max(1, int(width))
         self.source_height = max(1, int(height))
         self.width = max(8, int(round(self.source_width * float(scale))))
@@ -23,7 +23,7 @@ class HeatmapAccumulator:
         self.acc = np.zeros((self.height, self.width), dtype=np.float32)
         self.total = 0
 
-    def add_points(self, points: list[tuple[float, float]]) -> None:
+    def add_points(self, points: list[tuple[float, float]]) -> None:  # تضيف مراكز الأجسام إلى الخريطة
         """Increment a small disk around every center point."""
         if not points:
             return
@@ -38,7 +38,7 @@ class HeatmapAccumulator:
             self.acc += stamp
             self.total += 1
 
-    def _color(self) -> np.ndarray | None:
+    def _color(self) -> np.ndarray | None:  # تحوّل التجميع إلى صورة ملوّنة
         if self.total <= 0 or float(self.acc.max()) <= 0:
             return None
         blurred = cv2.GaussianBlur(self.acc, (0, 0), sigmaX=5, sigmaY=5)
@@ -48,7 +48,7 @@ class HeatmapAccumulator:
         normalized = np.clip(blurred / peak * 255.0, 0, 255).astype(np.uint8)
         return cv2.applyColorMap(normalized, cv2.COLORMAP_JET)
 
-    def color_image(self, width: int | None = None, height: int | None = None) -> np.ndarray | None:
+    def color_image(self, width: int | None = None, height: int | None = None) -> np.ndarray | None:# ترجع الخريطة بالحجم المطلوب، أو لا شيء إذا كانت فارغة
         """Return the heatmap at the requested size, or ``None`` when empty."""
         color = self._color()
         if color is None:
@@ -59,7 +59,7 @@ class HeatmapAccumulator:
             color = cv2.resize(color, (target_w, target_h), interpolation=cv2.INTER_LINEAR)
         return color
 
-    def overlay(self, frame_bgr: np.ndarray, alpha: float = 0.45) -> np.ndarray:
+    def overlay(self, frame_bgr: np.ndarray, alpha: float = 0.45) -> np.ndarray:  # تدمج الخريطة فوق الإطار بشفافية
         """Blend the heatmap over a BGR frame. An empty map returns a copy."""
         color = self.color_image(frame_bgr.shape[1], frame_bgr.shape[0])
         if color is None:

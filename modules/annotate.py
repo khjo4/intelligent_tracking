@@ -20,7 +20,7 @@ PALETTE = (
 )
 
 
-def draw_counting_line(
+def draw_counting_line(  # ترسم خط العدّ على نسخة من الإطار
     frame: np.ndarray,
     x1: float,
     y1: float,
@@ -34,7 +34,7 @@ def draw_counting_line(
     image = np.ascontiguousarray(frame).copy()
     height, width = image.shape[:2]
 
-    def point(x: float, y: float) -> tuple[int, int]:
+    def point(x: float, y: float) -> tuple[int, int]:  
         px = int(round(float(x) * max(width - 1, 1)))
         py = int(round(float(y) * max(height - 1, 1)))
         return min(max(px, 0), max(width - 1, 0)), min(max(py, 0), max(height - 1, 0))
@@ -49,12 +49,12 @@ def draw_counting_line(
     return image
 
 
-def color_for(track_id: int) -> tuple[int, int, int]:
+def color_for(track_id: int) -> tuple[int, int, int]:  # ترجع لوناً ثابتاً لكل رقم مسار
     """Return a stable BGR color for a track identity."""
     return PALETTE[int(track_id) % len(PALETTE)]
 
 
-def annotate_frame(
+def annotate_frame(  # ترسم الصناديق والمسارات والأرقام فوق الإطار
     frame: np.ndarray,
     tracks: list[tuple],
     motion: MotionAnalyzer,
@@ -139,7 +139,7 @@ def annotate_frame(
     return output
 
 
-def draw_boxes_only(frame: np.ndarray, detections: list) -> np.ndarray:
+def draw_boxes_only(frame: np.ndarray, detections: list) -> np.ndarray:  # ترسم صناديق التصنيف فقط بدون تتبّع (لصفحة المقارنة)
     """Draw classification boxes without tracking, for the comparison page."""
     output = frame.copy()
     for detection in detections:

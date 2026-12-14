@@ -4,7 +4,7 @@ Current Supervision releases delegate ByteTrack to the separate ``trackers``
 package. The wrapper keeps that dependency in one place and treats an
 unmatched id of -1 as "no identity yet".
 """
-
+#متتبع الأجسام
 from __future__ import annotations
 
 import inspect
@@ -16,12 +16,12 @@ from modules.datatypes import Detection
 from modules.errors import AppError
 
 
-def scaled_lost_track_buffer(lost_track_buffer: int, frame_stride: int) -> int:
+def scaled_lost_track_buffer(lost_track_buffer: int, frame_stride: int) -> int:  # تضرب مهلة فقدان المسار بخطوة الإطارات المتخطّاة
     """Keep a lost id alive for the same amount of source time when frames are skipped."""
     return max(1, int(lost_track_buffer) * max(1, int(frame_stride)))
 
 
-def tracker_options(
+def tracker_options(  # تجهّز خيارات ByteTrack
     *,
     frame_rate: float = 30.0,
     lost_track_buffer: int = 30,
@@ -34,13 +34,14 @@ def tracker_options(
         "lost_track_buffer": int(max(1, lost_track_buffer)),
         "frame_rate": float(max(1.0, frame_rate)),
         "track_activation_threshold": activation,
+        # لا يُعطى رقم المسار إلا بعد عدة إطارات متتالية
         "minimum_consecutive_frames": int(MIN_CONSECUTIVE_FRAMES),
         "minimum_iou_threshold": float(match_threshold),
         "high_conf_det_threshold": activation,
     }
 
 
-def _import_tracker():
+def _import_tracker():  # تستورد مكتبتي supervision وByteTrack
     try:
         import supervision as sv
         from trackers import ByteTrackTracker
@@ -51,7 +52,7 @@ def _import_tracker():
     return sv, ByteTrackTracker
 
 
-class ObjectTracker:
+class ObjectTracker:  # تحافظ على أرقام المسارات بين الإطارات بـ ByteTrack
     """Maintain track identities across frames with ByteTrack.
 
     ByteTrack associates high-confidence and low-confidence detections with a
@@ -60,7 +61,7 @@ class ObjectTracker:
     identity; that is a limitation of the tracker.
     """
 
-    def __init__(
+    def __init__(  # تنشئ متتبع ByteTrack بالإعدادات المناسبة
         self,
         frame_rate: float = 30.0,
         lost_track_buffer: int = 30,
@@ -79,7 +80,7 @@ class ObjectTracker:
         self._sv = sv
         self.tracker = tracker_cls(**kwargs)
 
-    def update(self, detections: list[Detection]):
+    def update(self, detections: list[Detection]):  # تمرّر الكشوفات للمتتبع وترجع المسارات بأرقامها
         """Return supervision detections that include ``tracker_id``."""
         sv = self._sv
         if not detections:
@@ -102,7 +103,7 @@ class ObjectTracker:
         return self.tracker.update(tracked_input)
 
 
-def iter_tracks(tracked) -> list[tuple[np.ndarray, int | None, int | None, float | None, str | None]]:
+def iter_tracks(tracked) -> list[tuple[np.ndarray, int | None, int | None, float | None, str | None]]:  # تحوّل نتيجة المتتبع إلى صفوف بسيطة
     """Normalize a supervision detection object into plain tuples."""
     count = len(tracked)
     if count == 0:

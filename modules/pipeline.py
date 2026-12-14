@@ -1,5 +1,5 @@
 """Per-frame vision pipeline shared by files, webcams, and IP cameras."""
-
+#معالجة كل إطار بشكل منفصل
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,14 +19,14 @@ from modules.optical_flow import farneback_visual, lucas_kanade_visual, to_gray
 from modules.tracker import ObjectTracker, iter_tracks, scaled_lost_track_buffer
 
 
-def _as_bgr(frame: np.ndarray) -> np.ndarray:
+def _as_bgr(frame: np.ndarray) -> np.ndarray:  # تحوّل الإطار إلى BGR ليُستخدم في كل الخطوات
     """Share one BGR frame between detection, drawing, and the saved video."""
     from modules.detector import coerce_bgr_uint8
 
     return coerce_bgr_uint8(frame)
 
 
-def _canonical_name(detector, class_id, carried: str | None) -> str:
+def _canonical_name(detector, class_id, carried: str | None) -> str:  # تفضّل اسم الصنف من النموذج على الاسم المرفق
     """Prefer ``model.names[class_id]`` over a name carried beside the box.
 
     The carried string can belong to a different row after tracking, or it can
@@ -47,7 +47,7 @@ def _canonical_name(detector, class_id, carried: str | None) -> str:
 
 
 @dataclass
-class FramePacket:
+class FramePacket:  # نتائج معالجة إطار واحد
     """Outputs of processing one frame."""
 
     annotated: np.ndarray
@@ -57,14 +57,14 @@ class FramePacket:
     detection_count: int = 0
 
 
-class FramePipeline:
+class FramePipeline:  # تكشف وتتتبّع وتحلّل إطاراً بعد إطار
     """Detect, track, and analyze one frame at a time.
 
     The detector is injected so tests can replace YOLO with a deterministic
     detector. Production code passes an ``ObjectDetector``.
     """
 
-    def __init__(
+    def __init__(  # تجهّز الكاشف والمتتبع والعدّادات حسب الإعدادات
         self,
         settings: dict,
         fps: float,
@@ -95,7 +95,7 @@ class FramePipeline:
         self._prev_wall: float | None = None
         self._media_time = 0.0
 
-    def _background(self) -> BackgroundModels:
+    def _background(self) -> BackgroundModels:  # ترجع نماذج الخلفية وتعيد إنشاءها إذا تغيّرت الإعدادات
         signature = (
             int(self.settings.get("bg_history", 400)),
             float(self.settings.get("bg_var_threshold", 16.0)),
@@ -106,7 +106,7 @@ class FramePipeline:
             self._bg_signature = signature
         return self.bg
 
-    def _timestamp(self, frame_idx: int, wall_time: float | None, collapse_stall: bool) -> float:
+    def _timestamp(self, frame_idx: int, wall_time: float | None, collapse_stall: bool) -> float:  # ترجع زمن الإطار بالثواني على ساعة الوسائط
         """Return seconds on the media clock.
 
         File sources use the frame index. Live sources use the supplied clock,
@@ -130,7 +130,7 @@ class FramePipeline:
         self._media_time += delta
         return self._media_time
 
-    def process_frame(
+    def process_frame(  # تعالج إطاراً وترجع الإطار المرسوم والنتائج
         self,
         frame: np.ndarray,
         frame_idx: int,
@@ -292,7 +292,7 @@ class FramePipeline:
             detection_count=len(rows),
         )
 
-    def snapshot(self, *, include_history: bool = True) -> dict:
+    def snapshot(self, *, include_history: bool = True) -> dict:  # ترجع نسخة من الإحصاءات الحالية
         """Copy the current aggregates. These values come only from processed frames.
 
         ``include_history=False`` skips the timeline, per-track rows, and

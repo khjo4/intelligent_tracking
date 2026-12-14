@@ -18,7 +18,7 @@ from modules.errors import ModelLoadError, ModelPathError
 logger = logging.getLogger(__name__)
 
 
-def coerce_bgr_uint8(frame: np.ndarray) -> np.ndarray:
+def coerce_bgr_uint8(frame: np.ndarray) -> np.ndarray:  # تحوّل الصورة إلى BGR من نوع uint8
     """Return a contiguous BGR ``uint8`` image.
 
     Ultralytics treats a numpy frame as BGR and swaps the channels itself.
@@ -43,7 +43,7 @@ def coerce_bgr_uint8(frame: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(image)
 
 
-def class_name_from_model(names, class_id: int | None) -> str:
+def class_name_from_model(names, class_id: int | None) -> str:  # ترجع اسم الصنف من أسماء النموذج حسب رقمه
     """Look up one id in ``model.names``. The id is not a position in a filtered list."""
     if class_id is None:
         return "unknown"
@@ -55,7 +55,7 @@ def class_name_from_model(names, class_id: int | None) -> str:
     return str(index)
 
 
-def _as_numpy(value) -> np.ndarray:
+def _as_numpy(value) -> np.ndarray:  # تحوّل القيمة إلى مصفوفة numpy
     if hasattr(value, "detach"):
         value = value.detach().cpu().numpy()
     return np.asarray(value)
@@ -64,7 +64,7 @@ _REGISTRY_LOCK = threading.Lock()
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.pt$")
 
 
-def resolve_device(prefer_gpu: bool) -> str:
+def resolve_device(prefer_gpu: bool) -> str:  # تختار المعالج: GPU فقط إذا طُلب وكان متوفراً
     """Use CUDA only when the user asks for it and a GPU is actually available."""
     if prefer_gpu:
         try:
@@ -77,7 +77,7 @@ def resolve_device(prefer_gpu: bool) -> str:
     return "cpu"
 
 
-def resolve_model_path(value: str | Path | None) -> Path:
+def resolve_model_path(value: str | Path | None) -> Path:  # تتأكد أن مسار النموذج داخل مجلد models المسموح
     """Map a model selection to an allowlisted file inside ``models/``.
 
     Bare official names such as ``yolo11n.pt`` are accepted and stored under
@@ -105,13 +105,13 @@ def resolve_model_path(value: str | Path | None) -> Path:
     return root / name
 
 
-def model_choices() -> list[str]:
+def model_choices() -> list[str]:  # ترجع قائمة النماذج التي يمكن اختيارها
     """Return the selectable model paths, all inside ``models/``."""
     root = MODELS_DIR.resolve()
     return [str(root / name) for name in ALLOWED_MODEL_NAMES]
 
 
-def coerce_model_path(value: str | Path | None) -> str:
+def coerce_model_path(value: str | Path | None) -> str:  # ترجع مسار نموذج آمن أو النموذج الافتراضي
     """Return a safe model path, falling back to the bundled default."""
     try:
         return str(resolve_model_path(value))
@@ -119,26 +119,26 @@ def coerce_model_path(value: str | Path | None) -> str:
         return str(MODELS_DIR.resolve() / ALLOWED_MODEL_NAMES[0])
 
 
-class ObjectDetector:
+class ObjectDetector:  # كاشف YOLO يحمّل النموذج عند أول استخدام
     """Lazy-loaded Ultralytics YOLO detector."""
 
-    def __init__(self, model_path: str) -> None:
+    def __init__(self, model_path: str) -> None:  # تحفظ مسار النموذج وتجهّز القفل
         self.model_path = str(resolve_model_path(model_path))
         self._model = None
         self.last_device = "cpu"
         self._lock = threading.Lock()
 
     @property
-    def model(self):
+    def model(self):  # ترجع النموذج وتحمّله إذا لم يكن محمّلاً
         self.load()
         return self._model
 
-    def load(self):
+    def load(self):  # تحمّل الأوزان وتنزّلها عند أول استخدام
         """Load weights, downloading an official checkpoint on first use."""
         with self._lock:
             return self._load_unlocked()
 
-    def _load_unlocked(self):
+    def _load_unlocked(self):  # تحمّل النموذج فعلياً (داخل القفل)
         if self._model is not None:
             return self._model
         try:
@@ -158,7 +158,7 @@ class ObjectDetector:
             ) from exc
         return self._model
 
-    def _load_yolo(self, yolo_cls):
+    def _load_yolo(self, yolo_cls):  # تفتح ملف YOLO أو تنزّله إذا لم يوجد
         path = resolve_model_path(self.model_path)
         self.model_path = str(path)
         if path.is_file() and path.stat().st_size > 0:
@@ -175,13 +175,13 @@ class ObjectDetector:
                     return yolo_cls(str(path))
         return model
 
-    def class_name(self, class_id: int | None) -> str:
+    def class_name(self, class_id: int | None) -> str:  # ترجع اسم الصنف من النموذج المحمّل
         """Resolve a class index through the loaded model names."""
         if class_id is None or self._model is None:
             return "unknown"
         return class_name_from_model(self._model.names, class_id)
 
-    def _indices(self, class_names: list[str] | None) -> list[int] | None:
+    def _indices(self, class_names: list[str] | None) -> list[int] | None:  # تحوّل أسماء الأصناف المطلوبة إلى أرقامها
         if class_names is None:
             return None
         names = self._model.names
@@ -197,7 +197,7 @@ class ObjectDetector:
                 indices.append(index)
         return indices
 
-    def detect(
+    def detect(  # تكشف الأجسام في إطار واحد
         self,
         frame: np.ndarray,
         *,
@@ -264,7 +264,7 @@ class ObjectDetector:
             return detections
 
 
-def get_detector(model_path: str) -> ObjectDetector:
+def get_detector(model_path: str) -> ObjectDetector:  # ترجع كاشفاً واحداً مشتركاً حتى لا يُعاد تحميل النموذج
     """Return a process-wide detector so Streamlit reruns do not reload weights."""
     key = str(resolve_model_path(model_path))
     with _REGISTRY_LOCK:

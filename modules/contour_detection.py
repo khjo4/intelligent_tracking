@@ -1,5 +1,5 @@
 """Contour extraction from a binary foreground mask."""
-
+#استخراج الحواف من قناع المقدمة الثنائية
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ import numpy as np
 
 
 @dataclass(slots=True)
-class RegionBox:
+class RegionBox:  # منطقة متحركة: مستطيل المحيط ومساحتها
     """A moving region described by its bounding rectangle and area."""
 
     x: int
@@ -19,7 +19,7 @@ class RegionBox:
     area: float
 
 
-def find_regions(mask: np.ndarray, min_area: float = 500.0) -> list[RegionBox]:
+def find_regions(mask: np.ndarray, min_area: float = 500.0) -> list[RegionBox]:  # تجد المناطق المتحركة التي مساحتها كافية
     """Return external contours whose area is at least ``min_area``.
 
     Small regions are treated as noise. The list is sorted from the largest
@@ -45,7 +45,7 @@ def find_regions(mask: np.ndarray, min_area: float = 500.0) -> list[RegionBox]:
     return regions
 
 
-def draw_regions(frame: np.ndarray, regions: list[RegionBox], color: tuple[int, int, int] = (80, 220, 120)) -> np.ndarray:
+def draw_regions(frame: np.ndarray, regions: list[RegionBox], color: tuple[int, int, int] = (80, 220, 120)) -> np.ndarray:  # ترسم مستطيلات حول المناطق المتحركة
     """Draw bounding rectangles for moving regions.
 
     The label uses the prefix ``motion`` so these boxes are not confused with

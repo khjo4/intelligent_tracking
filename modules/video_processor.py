@@ -1,5 +1,5 @@
 """Video, webcam, and IP-camera processing with explicit resource cleanup."""
-
+#معالجة الفيديوات والكاميرات والبثات
 from __future__ import annotations
 
 import copy
@@ -56,7 +56,7 @@ _INDEX_NAME = ".content-index.json"
 
 
 @dataclass
-class VideoMetadata:
+class VideoMetadata:  # خصائص الفيديو المقاسة
     """Measured properties of a video file. Unknown values stay at zero."""
 
     path: str
@@ -68,7 +68,7 @@ class VideoMetadata:
     fourcc: str
 
 
-def validate_stream_url(url: str) -> str:
+def validate_stream_url(url: str) -> str:  # تقبل روابط HTTP/RTSP فقط وترفض أي رابط غير آمن
     """Accept HTTP(S) and RTSP URLs and reject every other scheme or unsafe target."""
     value = (url or "").strip()
     if not value or len(value) > 2048:
@@ -92,7 +92,7 @@ def validate_stream_url(url: str) -> str:
     return value
 
 
-def redact_stream_url(url: str) -> str:
+def redact_stream_url(url: str) -> str:  # تحذف اسم المستخدم وكلمة المرور من الرابط
     """Drop userinfo from a stream URL so credentials are not shown or saved."""
     text = str(url or "")
     if "://" not in text:
@@ -110,7 +110,7 @@ def redact_stream_url(url: str) -> str:
     return urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, ""))
 
 
-def _iter_chunks(data, chunk_size: int):
+def _iter_chunks(data, chunk_size: int):  # تقسّم البيانات المرفوعة إلى أجزاء
     size = max(1, int(chunk_size))
     if isinstance(data, (bytes, bytearray, memoryview)):
         view = bytes(data)
@@ -134,7 +134,7 @@ def _iter_chunks(data, chunk_size: int):
     raise VideoOpenError("تعذر قراءة الملف المرفوع")
 
 
-def read_upload_bounded(uploaded, max_bytes: int) -> bytes:
+def read_upload_bounded(uploaded, max_bytes: int) -> bytes:  # تقرأ الملف المرفوع بأجزاء وترفض ما يزيد عن الحد
     """Read an upload in chunks and refuse anything past ``max_bytes``."""
     limit = int(max_bytes)
     size = getattr(uploaded, "size", None)
@@ -148,19 +148,19 @@ def read_upload_bounded(uploaded, max_bytes: int) -> bytes:
     return bytes(buffer)
 
 
-def _safe_stem(original_name: str) -> str:
+def _safe_stem(original_name: str) -> str:  # تنظّف اسم الملف من الرموز غير الآمنة
     stem = Path(original_name or "").stem
     safe = "".join(character if character.isalnum() or character in "._-" else "_" for character in stem)[:40]
     return safe or "video"
 
 
-def _unique_destination(directory: Path, stem: str, suffix: str) -> Path:
+def _unique_destination(directory: Path, stem: str, suffix: str) -> Path:  # تنشئ مساراً فريداً للملف الجديد
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     token = uuid.uuid4().hex[:8]
     return directory / f"{stamp}_{token}_{stem}{suffix}"
 
 
-def _load_index(directory: Path) -> dict[str, dict]:
+def _load_index(directory: Path) -> dict[str, dict]:  # تحمّل فهرس الملفات المرفوعة
     path = directory / _INDEX_NAME
     if not path.is_file():
         return {}
@@ -181,7 +181,7 @@ def _load_index(directory: Path) -> dict[str, dict]:
     return cleaned
 
 
-def forget_upload(path: str | Path) -> None:
+def forget_upload(path: str | Path) -> None:  # تحذف ملفاً مرفوعاً من الفهرس
     """Drop one upload from the content index after the file itself is removed."""
     file_path = Path(path)
     directory = file_path.parent
@@ -192,14 +192,14 @@ def forget_upload(path: str | Path) -> None:
         _write_index(directory, kept)
 
 
-def _write_index(directory: Path, index: dict[str, dict]) -> None:
+def _write_index(directory: Path, index: dict[str, dict]) -> None:  # تكتب الفهرس بأمان عبر ملف مؤقت
     path = directory / _INDEX_NAME
     temporary = directory / f".{_INDEX_NAME}.{uuid.uuid4().hex}.tmp"
     temporary.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
     os.replace(temporary, path)
 
 
-def display_video_name(value: str | Path | None) -> str:
+def display_video_name(value: str | Path | None) -> str:  # ترجع اسم الفيديو الأصلي إن عُرف
     """Original upload name when the content index knows it, else the readable tail."""
     if value is None:
         return ""
@@ -220,11 +220,11 @@ def display_video_name(value: str | Path | None) -> str:
     return display_filename(text) or leaf
 
 
-def is_allowed_video_name(name: str) -> bool:
+def is_allowed_video_name(name: str) -> bool:  # هل امتداد الملف فيديو مسموحاً؟
     return Path(name).suffix.lower() in ALLOWED_VIDEO_EXTENSIONS
 
 
-def save_upload(data, original_name: str, directory: Path, *, chunk_size: int = _UPLOAD_CHUNK) -> Path:
+def save_upload(data, original_name: str, directory: Path, *, chunk_size: int = _UPLOAD_CHUNK) -> Path:  # تحفظ الفيديو المرفوع وتعيد استخدام ملف مطابق
     """Stream an uploaded video to disk and reuse a file with the same bytes.
 
     The upload is hashed while it is written, so a 1 GB file is not held in
@@ -287,14 +287,14 @@ def save_upload(data, original_name: str, directory: Path, *, chunk_size: int = 
     return destination
 
 
-def _fourcc_text(capture: cv2.VideoCapture) -> str:
+def _fourcc_text(capture: cv2.VideoCapture) -> str:  # ترجع رمز الترميز (fourcc) نصاً
     value = int(capture.get(cv2.CAP_PROP_FOURCC))
     characters = [chr((value >> (8 * index)) & 0xFF) for index in range(4)]
     text = "".join(characters).strip()
     return text or "—"
 
 
-def probe_video(path: str | Path) -> VideoMetadata:
+def probe_video(path: str | Path) -> VideoMetadata:  # تفتح الفيديو وتقرأ خصائصه وتتأكد من فك إطار
     """Open a file, read its properties, and confirm that one frame decodes."""
     file_path = Path(path)
     if not file_path.is_file():
@@ -330,7 +330,7 @@ def probe_video(path: str | Path) -> VideoMetadata:
         capture.release()
 
 
-def read_frames(path: str | Path, count: int, stride: int = 1) -> list[np.ndarray]:
+def read_frames(path: str | Path, count: int, stride: int = 1) -> list[np.ndarray]:  # تقرأ عدداً من الإطارات بخطوة معيّنة
     """Read up to ``count`` frames, keeping one frame every ``stride`` frames."""
     capture = cv2.VideoCapture(str(path))
     frames: list[np.ndarray] = []
@@ -353,7 +353,7 @@ def read_frames(path: str | Path, count: int, stride: int = 1) -> list[np.ndarra
     return frames
 
 
-def read_frame_at(path: str | Path, index: int) -> np.ndarray:
+def read_frame_at(path: str | Path, index: int) -> np.ndarray:  # تقرأ إطاراً معيّناً بحسب رقمه
     """Read one frame. Seeking is attempted first, then a sequential fallback."""
     capture = cv2.VideoCapture(str(path))
     try:
@@ -377,7 +377,7 @@ def read_frame_at(path: str | Path, index: int) -> np.ndarray:
         capture.release()
 
 
-def read_two_frames(path: str | Path, index: int) -> tuple[np.ndarray, np.ndarray]:
+def read_two_frames(path: str | Path, index: int) -> tuple[np.ndarray, np.ndarray]:  # تقرأ إطاراً والإطار الذي يليه
     """Read a frame and the frame that follows it."""
     capture = cv2.VideoCapture(str(path))
     try:
@@ -393,7 +393,7 @@ def read_two_frames(path: str | Path, index: int) -> tuple[np.ndarray, np.ndarra
         capture.release()
 
 
-def open_webcam(index: int) -> cv2.VideoCapture:
+def open_webcam(index: int) -> cv2.VideoCapture:  # تفتح الكاميرا المحلية
     """Open a local camera. On Windows, DirectShow avoids a long default timeout."""
     camera_index = int(index)
     if camera_index < 0 or camera_index > 10:
@@ -410,7 +410,7 @@ def open_webcam(index: int) -> cv2.VideoCapture:
     return capture
 
 
-def open_ip_camera(url: str) -> cv2.VideoCapture:
+def open_ip_camera(url: str) -> cv2.VideoCapture:  # تفتح بثّ كاميرا HTTP أو RTSP
     """Open an HTTP or RTSP stream. The phone must expose a camera URL.
 
     FFmpeg options are process-wide, so concurrent sessions take a lock and
@@ -438,7 +438,7 @@ def open_ip_camera(url: str) -> cv2.VideoCapture:
     return capture
 
 
-def test_source(source, source_type: str) -> tuple[bool, str, np.ndarray | None]:
+def test_source(source, source_type: str) -> tuple[bool, str, np.ndarray | None]:  # تجرّب قراءة إطار واحد من المصدر ثم تغلقه
     """Try to read one frame. The capture is always released."""
     try:
         if source_type == "webcam":
@@ -462,7 +462,7 @@ def test_source(source, source_type: str) -> tuple[bool, str, np.ndarray | None]
         capture.release()
 
 
-def open_writer(path: Path, fps: float, width: int, height: int) -> tuple[cv2.VideoWriter, Path]:
+def open_writer(path: Path, fps: float, width: int, height: int) -> tuple[cv2.VideoWriter, Path]:  # تفتح كاتب الفيديو وتجرّب عدة ترميزات
     """Open a video writer, trying several codecs and falling back to AVI."""
     rate = float(fps) if fps and 1 < fps < 240 else 25.0
     size = (int(width), int(height))
@@ -495,7 +495,7 @@ def open_writer(path: Path, fps: float, width: int, height: int) -> tuple[cv2.Vi
     raise VideoOpenError("تعذر إنشاء ملف الفيديو الناتج على هذا الجهاز")
 
 
-def _file_fourcc(path: Path) -> str:
+def _file_fourcc(path: Path) -> str:  # ترجع رمز ترميز الملف
     capture = cv2.VideoCapture(str(path))
     try:
         return _fourcc_text(capture)
@@ -503,7 +503,7 @@ def _file_fourcc(path: Path) -> str:
         capture.release()
 
 
-def is_browser_h264(path: Path) -> bool:
+def is_browser_h264(path: Path) -> bool:  # هل الملف H.264 MP4 يشغّله المتصفح؟
     """True when the file is already an H.264 MP4 a browser can play."""
     if path.suffix.lower() != ".mp4":
         return False
@@ -511,7 +511,7 @@ def is_browser_h264(path: Path) -> bool:
     return code in {"avc1", "h264", "x264"}
 
 
-def ensure_browser_mp4(path: Path) -> Path:
+def ensure_browser_mp4(path: Path) -> Path:  # تحوّل الفيديو إلى H.264 ليعمل في المتصفح
     """Re-encode to H.264 with faststart. Keep ``path`` if that fails.
 
     OpenCV often writes MPEG-4 Part 2 (``mp4v``), which ``st.video`` cannot
@@ -560,10 +560,10 @@ def ensure_browser_mp4(path: Path) -> Path:
         return path
 
 
-class StreamProcessor:
+class StreamProcessor:  # تعالج ملفاً أو بثاً مباشراً على دفعات صغيرة
     """Process a file or a live stream in small chunks and release every resource."""
 
-    def __init__(self, source, settings: dict, source_type: str, detector=None) -> None:
+    def __init__(self, source, settings: dict, source_type: str, detector=None) -> None:  # تجهّز المصدر والإعدادات ومسارات الإخراج
         ensure_dirs()
         self.source = source
         self.settings = copy.deepcopy(dict(settings))
@@ -608,7 +608,7 @@ class StreamProcessor:
             self._discard_partial_outputs()
             raise
 
-    def _discard_partial_outputs(self) -> None:
+    def _discard_partial_outputs(self) -> None:  # تحذف ملفات الإخراج غير المكتملة
         for path in (self.detections_csv, self.output_video, self.counts_csv, self.snapshot_path, self.heatmap_path):
             if path is None:
                 continue
@@ -617,7 +617,7 @@ class StreamProcessor:
             except OSError:
                 logger.debug("could not remove a partial output", exc_info=True)
 
-    def _source_label(self) -> str:
+    def _source_label(self) -> str:  # ترجع وصف المصدر للعرض
         if self.source_type == "webcam":
             return f"webcam:{self.source}"
         text = str(self.source)
@@ -625,7 +625,7 @@ class StreamProcessor:
             return redact_stream_url(text)
         return display_video_name(text) or Path(text).name
 
-    def _open_capture(self) -> None:
+    def _open_capture(self) -> None:  # تفتح مصدر الفيديو
         if self.source_type == "file":
             self.meta = probe_video(self.source)
             self.cap = cv2.VideoCapture(str(self.source))
@@ -638,15 +638,15 @@ class StreamProcessor:
         else:
             raise VideoOpenError("نوع المصدر غير معروف")
 
-    def pause(self) -> None:
+    def pause(self) -> None:  # توقف المعالجة مؤقتاً
         if self.status == "running":
             self.status = "paused"
 
-    def resume(self) -> None:
+    def resume(self) -> None:  # تستأنف المعالجة
         if self.status == "paused":
             self.status = "running"
 
-    def _ensure_pipeline(self, frame: np.ndarray) -> None:
+    def _ensure_pipeline(self, frame: np.ndarray) -> None:  # تجهّز خط المعالجة عند أول إطار
         if self.pipeline is not None and self.writer is not None:
             return
         height, width = frame.shape[:2]
@@ -684,7 +684,7 @@ class StreamProcessor:
         self.writer = writer
         self.output_video = output_video
 
-    def process_chunk(self, frames_to_read: int = 3) -> bool:
+    def process_chunk(self, frames_to_read: int = 3) -> bool:  # تعالج دفعة إطارات وترجع True عند انتهاء البث
         """Process a small batch. Returns True when the stream has ended."""
         if self.cap is None or self.status != "running":
             return self.status == "finished"
@@ -738,7 +738,7 @@ class StreamProcessor:
                 self.status = "finished"
         return self.status == "finished"
 
-    def live_stats(self, *, include_history: bool = True) -> dict:
+    def live_stats(self, *, include_history: bool = True) -> dict:  # ترجع الإحصاءات المقاسة حتى الآن
         """Statistics measured so far. Counts stay at zero until objects are seen."""
         if self.pipeline is not None:
             data = self.pipeline.snapshot(include_history=include_history)
@@ -772,7 +772,7 @@ class StreamProcessor:
         )
         return data
 
-    def build_result(self) -> dict:
+    def build_result(self) -> dict:  # تنهي الملفات وترجع النتيجة كقاموس
         """Finalize files and return a plain result dictionary."""
         if self.status == "running":
             self.status = "finished"
@@ -812,19 +812,19 @@ class StreamProcessor:
         )
         return result
 
-    def _release_writer(self) -> None:
+    def _release_writer(self) -> None:  # تغلق كاتب الفيديو
         if self.writer is not None:
             self.writer.release()
             self.writer = None
 
-    def _release_csv(self) -> None:
+    def _release_csv(self) -> None:  # تغلق ملف CSV
         if self.csv_file is not None:
             self.csv_file.flush()
             self.csv_file.close()
             self.csv_file = None
             self.csv_writer = None
 
-    def close(self) -> None:
+    def close(self) -> None:  # تحرّر الالتقاط والكاتب والملف (آمنة عند التكرار)
         """Release the capture, writer, and CSV handle. Safe to call twice."""
         self._release_writer()
         self._release_csv()
@@ -832,7 +832,7 @@ class StreamProcessor:
             self.cap.release()
             self.cap = None
 
-    def __del__(self) -> None:
+    def __del__(self) -> None:  # تحرّر الموارد عند إتلاف الكائن
         try:
             if getattr(self, "cap", None) is not None or getattr(self, "writer", None) is not None or getattr(self, "csv_file", None) is not None:
                 self.close()
@@ -840,7 +840,7 @@ class StreamProcessor:
             logger.debug("processor cleanup failed", exc_info=True)
 
 
-def enforce_directory_cap(
+def enforce_directory_cap(  # تحذف الملفات القديمة حتى يصير الحجم ضمن الحد
     root: Path,
     *,
     max_bytes: int,
@@ -889,7 +889,7 @@ def enforce_directory_cap(
     return removed
 
 
-def enforce_storage_limits(protected: set[Path] | None = None) -> list[Path]:
+def enforce_storage_limits(protected: set[Path] | None = None) -> list[Path]:  # تطبّق حدود التخزين على الرفع والإخراج والتقارير
     """Apply the configured caps to uploads, outputs, and reports."""
     kept = set(protected or set())
     removed: list[Path] = []
@@ -909,7 +909,7 @@ def enforce_storage_limits(protected: set[Path] | None = None) -> list[Path]:
     return removed
 
 
-def _empty_stats() -> dict:
+def _empty_stats() -> dict:  # ترجع إحصاءات فارغة بكل المفاتيح
     return {
         "total_detections": 0,
         "unique_tracks": 0,

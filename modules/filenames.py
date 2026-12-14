@@ -15,7 +15,7 @@ _STORED_NAME = re.compile(
 )
 
 
-def stored_body(filename: str) -> str | None:
+def stored_body(filename: str) -> str | None:  # ترجع اسم الملف الأصلي بدون بادئة التخزين
     """Return the original-looking tail of an internal upload name."""
     match = _STORED_NAME.match(Path(str(filename)).name)
     if match is None:
@@ -24,7 +24,7 @@ def stored_body(filename: str) -> str | None:
     return body or None
 
 
-def display_filename(value: str | None) -> str:
+def display_filename(value: str | None) -> str:  # ترجع اسم الملف للعرض بدون المسار أو البادئة
     """File name or stream tail, without a directory and without the storage prefix."""
     if value is None:
         return ""

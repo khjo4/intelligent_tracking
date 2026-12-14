@@ -26,7 +26,7 @@ FONT_CANDIDATES = (
 )
 
 
-def arabic_font_path() -> str | None:
+def arabic_font_path() -> str | None:  # ترجع أول خط عربي يمكن فتحه
     """Return the first installed font file that can be opened.
 
     Missing fonts and unreadable files are skipped so Linux images and
@@ -36,7 +36,7 @@ def arabic_font_path() -> str | None:
 
 
 @lru_cache(maxsize=4)
-def _find_font(candidates: tuple[str, ...]) -> str | None:
+def _find_font(candidates: tuple[str, ...]) -> str | None:  # تبحث عن أول خط صالح بين المرشحين
     for raw in candidates:
         path = Path(raw)
         try:
@@ -49,7 +49,7 @@ def _find_font(candidates: tuple[str, ...]) -> str | None:
     return None
 
 
-def shape_arabic(text: str) -> str:
+def shape_arabic(text: str) -> str:  # تحوّل النص العربي إلى ترتيب العرض البصري
     """Convert logical Arabic text into visual order for raster/PDF drawing."""
     if text is None:
         return ""
@@ -67,7 +67,7 @@ def shape_arabic(text: str) -> str:
         return value
 
 
-def load_font(path: str, size: int):
+def load_font(path: str, size: int):  # تحمّل الخط بدون محرك Raqm
     """Load a font without Pillow's Raqm shaper.
 
     ``shape_arabic`` already applies reshaping and bidi. Raqm would shape that
@@ -85,11 +85,11 @@ def load_font(path: str, size: int):
 
 
 @lru_cache(maxsize=8)
-def _font(size: int, path: str):
+def _font(size: int, path: str):  # تحمّل الخط بالحجم المطلوب
     return load_font(path, size)
 
 
-def draw_hud(frame_bgr: np.ndarray, lines: list[str], font_size: int = 22) -> np.ndarray:
+def draw_hud(frame_bgr: np.ndarray, lines: list[str], font_size: int = 22) -> np.ndarray:  # ترسم أسطراً عربية محاذية لليمين على نسخة من الإطار
     """Draw right-aligned Arabic lines on a copy of a BGR frame.
 
     If no Arabic font is available, the original frame is returned unchanged

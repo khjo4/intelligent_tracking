@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 
-def to_gray(frame: np.ndarray) -> np.ndarray:
+def to_gray(frame: np.ndarray) -> np.ndarray:  # تحوّل الإطار إلى رمادي 8 بت
     """Convert a BGR or gray frame to an 8-bit gray image."""
     if frame.ndim == 2:
         gray = frame
@@ -17,7 +17,7 @@ def to_gray(frame: np.ndarray) -> np.ndarray:
     return gray
 
 
-def farneback_flow(
+def farneback_flow(  # تحسب التدفق البصري الكثيف بطريقة فارنباك
     prev_gray: np.ndarray,
     gray: np.ndarray,
     pyr_scale: float = 0.5,
@@ -45,7 +45,7 @@ def farneback_flow(
     )
 
 
-def flow_to_color(flow: np.ndarray) -> np.ndarray:
+def flow_to_color(flow: np.ndarray) -> np.ndarray:  # تلوّن حقل التدفق حسب الاتجاه والشدة
     """Color-code a dense flow field with the HSV convention.
 
     Hue represents direction and value represents magnitude.
@@ -58,13 +58,13 @@ def flow_to_color(flow: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
 
 
-def farneback_visual(prev_gray: np.ndarray, gray: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def farneback_visual(prev_gray: np.ndarray, gray: np.ndarray) -> tuple[np.ndarray, np.ndarray]:  # ترجع صورة فارنباك والتدفق الخام
     """Return ``(visualization, raw_flow)`` for Farneback flow."""
     flow = farneback_flow(prev_gray, gray)
     return flow_to_color(flow), flow
 
 
-def lucas_kanade(
+def lucas_kanade(  # تتبّع نقاط مميزة بطريقة لوكاس-كاناده
     prev_gray: np.ndarray,
     gray: np.ndarray,
     max_corners: int = 200,
@@ -97,7 +97,7 @@ def lucas_kanade(
     return points, next_points, status
 
 
-def lucas_kanade_visual(
+def lucas_kanade_visual(  # ترسم متجهات لوكاس-كاناده وترجعها
     frame_bgr: np.ndarray,
     prev_gray: np.ndarray,
     gray: np.ndarray,

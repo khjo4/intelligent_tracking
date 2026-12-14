@@ -11,13 +11,13 @@ _STAMP = re.compile(r"^(?:processed|detections|counts|snapshot|heatmap|session)_
 _REPORT_STAMP = re.compile(r"^report_(\d{8}_\d{6})")
 
 
-def artifact_stamp(name: str) -> str | None:
+def artifact_stamp(name: str) -> str | None:  # ترجع رقم المعالجة من اسم ملف الإخراج
     """Return the processing id embedded in an output filename."""
     match = _STAMP.match(Path(str(name)).name)
     return match.group(1) if match else None
 
 
-def path_inside(path: Path, roots: tuple[Path, ...]) -> Path | None:
+def path_inside(path: Path, roots: tuple[Path, ...]) -> Path | None:  # ترجع المسار فقط إذا كان داخل مجلد مسموح
     """Resolve ``path`` only when the real file stays inside one allowed root.
 
     The root folder itself is refused, and a symlink whose target leaves the
@@ -44,7 +44,7 @@ def path_inside(path: Path, roots: tuple[Path, ...]) -> Path | None:
     return None
 
 
-def _manifest_source(csv_dir: Path, stamp: str) -> str:
+def _manifest_source(csv_dir: Path, stamp: str) -> str:  # تقرأ اسم المصدر من ملف الجلسة
     manifest = csv_dir / f"session_{stamp}.json"
     if not manifest.is_file():
         return ""
@@ -57,7 +57,7 @@ def _manifest_source(csv_dir: Path, stamp: str) -> str:
     return str(payload.get("source_path") or "")
 
 
-def related_history_paths(
+def related_history_paths(  # تجمع كل الملفات المرتبطة بعنصر من السجل
     video: Path | None,
     report: Path | None,
     *,
@@ -102,7 +102,7 @@ def related_history_paths(
     return unique
 
 
-def delete_inside(paths: list[Path], roots: tuple[Path, ...]) -> list[Path]:
+def delete_inside(paths: list[Path], roots: tuple[Path, ...]) -> list[Path]:  # تحذف الملفات داخل المجلدات المسموحة وترجع المحذوف
     """Delete files and chart folders that resolve inside ``roots``. Return what was removed."""
     removed: list[Path] = []
     for path in paths:
@@ -122,7 +122,7 @@ def delete_inside(paths: list[Path], roots: tuple[Path, ...]) -> list[Path]:
     return removed
 
 
-def delete_history_entry(
+def delete_history_entry(  # تحذف عنصراً من السجل مع ملفاته
     video: Path | None,
     report: Path | None,
     *,
@@ -184,12 +184,12 @@ def session_paths(state: dict) -> list[str]:
     return found
 
 
-def clear_deleted_session(state: dict, removed: list[Path]) -> bool:
+def clear_deleted_session(state: dict, removed: list[Path]) -> bool:  # تمسح من الجلسة كل ما يشير لملف محذوف
     """Drop session fields that still point at a file this delete removed."""
     gone = {path.resolve() for path in removed}
     names = {path.name for path in removed}
 
-    def matches(value: object) -> bool:
+    def matches(value: object) -> bool:  # هل القيمة تشير إلى ملف محذوف؟
         if not value:
             return False
         candidate = Path(str(value))

@@ -1,5 +1,5 @@
 """Motion direction, virtual-line crossing, and speed estimation."""
-
+#تحليل الحركة والاتجاه والسرعة
 from __future__ import annotations
 
 import math
@@ -11,7 +11,7 @@ Point = tuple[float, float]
 Line = tuple[Point, Point]
 
 
-def estimate_direction(points: list[Point] | deque, min_displacement: float = 5.0) -> str:
+def estimate_direction(points: list[Point] | deque, min_displacement: float = 5.0) -> str:  # تقدّر اتجاه الحركة من أول نقطة وآخر نقطة
     """Estimate visual direction from the first and last points.
 
     Image coordinates increase downward, so a positive ``dy`` is ``down``.
@@ -31,16 +31,16 @@ def estimate_direction(points: list[Point] | deque, min_displacement: float = 5.
     return "down" if dy > 0 else "up"
 
 
-def current_direction(points: list[Point] | deque, window: int = 8) -> str:
+def current_direction(points: list[Point] | deque, window: int = 8) -> str:  # ترجع الاتجاه الحالي من آخر نقاط المسار
     """Direction from the most recent trajectory points."""
     sequence = list(points)[-max(2, int(window)) :]
     return estimate_direction(sequence, min_displacement=3.0)
 
 
-def segments_intersect(p1: Point, p2: Point, q1: Point, q2: Point, eps: float = 1e-6) -> bool:
+def segments_intersect(p1: Point, p2: Point, q1: Point, q2: Point, eps: float = 1e-6) -> bool:  # هل يتقاطع القطعتان فعلاً؟
     """Return True when two segments properly intersect."""
 
-    def orient(a: Point, b: Point, c: Point) -> float:
+    def orient(a: Point, b: Point, c: Point) -> float:  # تحسب إشارة دوران ثلاث نقاط (لاختبار التقاطع)
         return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 
     o1 = orient(p1, p2, q1)
@@ -50,7 +50,7 @@ def segments_intersect(p1: Point, p2: Point, q1: Point, q2: Point, eps: float = 
     return o1 * o2 < -eps and o3 * o4 < -eps
 
 
-def _point_on_segment(point: Point, start: Point, end: Point, eps: float = 1e-6) -> bool:
+def _point_on_segment(point: Point, start: Point, end: Point, eps: float = 1e-6) -> bool:  # هل النقطة تقع على القطعة المستقيمة؟
     """Return True when ``point`` lies on the finite segment from ``start`` to ``end``."""
     cross = (end[0] - start[0]) * (point[1] - start[1]) - (end[1] - start[1]) * (point[0] - start[0])
     if abs(cross) > eps:
@@ -66,14 +66,14 @@ def _point_on_segment(point: Point, start: Point, end: Point, eps: float = 1e-6)
     return dot <= length_sq + eps
 
 
-def line_orientation(line: Line) -> str:
+def line_orientation(line: Line) -> str:  # ترجع اتجاه الخط: أفقي أو عمودي
     """``horizontal`` when the line runs at least as wide as it is tall."""
     dx = abs(float(line[1][0]) - float(line[0][0]))
     dy = abs(float(line[1][1]) - float(line[0][1]))
     return "horizontal" if dx >= dy else "vertical"
 
 
-def crossing_motion(previous: Point, current: Point, line: Line) -> str | None:
+def crossing_motion(previous: Point, current: Point, line: Line) -> str | None:  # ترجع اتجاه العبور بالنسبة لعمود الخط
     """Direction along the line normal: up/down for a horizontal line, left/right otherwise.
 
     Image Y grows downward, so a negative ``dy`` is up.
@@ -89,12 +89,13 @@ def crossing_motion(previous: Point, current: Point, line: Line) -> str | None:
     return "right" if dx > 0 else "left"
 
 
-def detect_line_crossing(previous: Point, current: Point, line: Line) -> str | None:
+def detect_line_crossing(previous: Point, current: Point, line: Line) -> str | None:  # تكشف عبور الجسم لخط العدّ وترجع اتجاهه
     """Return the crossing direction when a segment meets the counting line.
 
     The label follows the line normal, not the longer image axis. A center
     that lands on the finite line, or that leaves it, counts as a crossing.
     """
+    # العبور: تقاطع حركة المركز مع خط العدّ
     crossed = segments_intersect(previous, current, line[0], line[1])
     if not crossed:
         current_on = _point_on_segment(current, line[0], line[1])
@@ -105,7 +106,7 @@ def detect_line_crossing(previous: Point, current: Point, line: Line) -> str | N
     return crossing_motion(previous, current, line)
 
 
-def path_speed_px_per_sec(points: list[Point] | deque, times: list[float] | deque) -> float:
+def path_speed_px_per_sec(points: list[Point] | deque, times: list[float] | deque) -> float:  # تحسب متوسط سرعة المسار بالبكسل في الثانية
     """Average path speed in pixels per second over the stored history."""
     pts = list(points)
     stamps = list(times)
@@ -120,7 +121,7 @@ def path_speed_px_per_sec(points: list[Point] | deque, times: list[float] | dequ
     return distance / dt
 
 
-def speed_kmh(px_per_sec: float, meters_per_pixel: float) -> float | None:
+def speed_kmh(px_per_sec: float, meters_per_pixel: float) -> float | None:  # تحوّل السرعة إلى كم/ساعة بمقياس يحدده المستخدم
     """Convert pixel speed using a user-supplied scale.
 
     The result is an estimate. It is not a calibrated measurement unless the
@@ -131,10 +132,10 @@ def speed_kmh(px_per_sec: float, meters_per_pixel: float) -> float | None:
     return float(px_per_sec) * float(meters_per_pixel) * 3.6
 
 
-class MotionAnalyzer:
+class MotionAnalyzer:  # تتابع المسارات والاتجاهات والسرعات وعبور الخط
     """Track trajectories, directions, speeds, and virtual-line crossings."""
 
-    def __init__(
+    def __init__(  # تجهّز مخازن المسارات والأزمنة والعدّادات
         self,
         trail_length: int = 60,
         max_events: int = 2000,
@@ -157,7 +158,7 @@ class MotionAnalyzer:
         self.idle_frames = max(1, int(idle_frames))
         self._updates = 0
 
-    def update(
+    def update(  # تحدّث مساراً واحداً وترجع اتجاهه والعبور إن حدث
         self,
         track_id: int,
         center: Point,
@@ -180,6 +181,7 @@ class MotionAnalyzer:
         direction = current_direction(self.trails[track_id])
         crossing = None
         confirmed = self.observations[track_id] >= MIN_TRACK_OBSERVATIONS
+        # نعدّ العبور للمسار المؤكد فقط، ومرة واحدة لكل اتجاه
         if line is not None and previous is not None and confirmed:
             crossed = detect_line_crossing(previous, center, line)
             key = (track_id, crossed or "")
@@ -202,7 +204,7 @@ class MotionAnalyzer:
             self.prune(int(frame_idx))
         return direction, crossing
 
-    def prune(self, frame_idx: int) -> None:
+    def prune(self, frame_idx: int) -> None:  # تحذف المسارات الخاملة بعد تسجيل اتجاهها
         """Drop idle trajectories after their overall direction has been recorded."""
         stale = [
             track_id
@@ -224,7 +226,7 @@ class MotionAnalyzer:
         for track_id in stale:
             self._finalize_track(track_id)
 
-    def _finalize_track(self, track_id: int) -> None:
+    def _finalize_track(self, track_id: int) -> None:  # تسجّل الاتجاه النهائي للمسار ثم تنظّف بياناته
         first = self.first_center.get(track_id)
         if first is not None and self.observations.get(track_id, 0) >= MIN_TRACK_OBSERVATIONS:
             last = self.last_center.get(track_id, first)
@@ -239,10 +241,10 @@ class MotionAnalyzer:
         if self.crossed:
             self.crossed = {key for key in self.crossed if key[0] != track_id}
 
-    def speed_px(self, track_id: int) -> float:
+    def speed_px(self, track_id: int) -> float:  # ترجع سرعة المسار بالبكسل في الثانية
         return path_speed_px_per_sec(self.trails.get(track_id, []), self.times.get(track_id, []))
 
-    def direction_counts(self) -> dict[str, int]:
+    def direction_counts(self) -> dict[str, int]:  # تعدّ اتجاه كل مسار مؤكد مرة واحدة
         """Count each confirmed track once by its overall displacement.
 
         Tracks with fewer than ``MIN_TRACK_OBSERVATIONS`` are ignored, matching
@@ -256,7 +258,7 @@ class MotionAnalyzer:
             counts[estimate_direction([first, last])] += 1
         return dict(counts)
 
-    def track_rows(self, meters_per_pixel: float) -> list[dict]:
+    def track_rows(self, meters_per_pixel: float) -> list[dict]:  # تلخّص كل مسار ظهر في الجلسة
         """Summarize every track seen in this session."""
         rows = []
         for track_id, first in self.first_center.items():

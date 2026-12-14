@@ -5,7 +5,7 @@ from __future__ import annotations
 from modules.formatting import format_count, format_duration, format_fps
 
 
-def primary_metrics(result: dict) -> list[tuple[str, str]]:
+def primary_metrics(result: dict) -> list[tuple[str, str]]:  # ترجع المقاييس العشرة الأساسية للوحة النتائج
     """Return the ten dashboard metrics in display order.
 
     Labels are Arabic. Values are formatted from the session dictionary and are

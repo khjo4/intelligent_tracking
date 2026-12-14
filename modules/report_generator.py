@@ -1,5 +1,5 @@
 """CSV exports and an Arabic PDF report built only from measured results."""
-
+#تقرير باللغة العربية
 from __future__ import annotations
 
 from datetime import datetime
@@ -20,7 +20,7 @@ from modules.text_render import arabic_font_path, shape_arabic
 REPORTS_DIR = Path(__file__).resolve().parents[1] / "reports"
 
 
-def write_counts_csv(path: str | Path, result: dict) -> Path:
+def write_counts_csv(path: str | Path, result: dict) -> Path:  # تكتب أعداد الأجسام الفريدة وتكرار الكشف في CSV
     """Write unique counts and repeated detection frequencies."""
     import csv
 
@@ -57,7 +57,7 @@ def write_counts_csv(path: str | Path, result: dict) -> Path:
     return destination
 
 
-def matplotlib_shapes_arabic() -> bool:
+def matplotlib_shapes_arabic() -> bool:  # هل matplotlib يشكّل النص العربي بنفسه؟
     """True when matplotlib applies bidi and joining while drawing text.
 
     Matplotlib 3.6 and later lay Arabic out through libraqm (``FT2Font._layout``).
@@ -71,7 +71,7 @@ def matplotlib_shapes_arabic() -> bool:
     return callable(getattr(FT2Font, "_layout", None))
 
 
-def chart_text(text: str) -> str:
+def chart_text(text: str) -> str:  # تجهّز النص العربي لرسوم matplotlib
     """Text stored on a matplotlib artist.
 
     Current matplotlib shapes logical Arabic itself, so the chart receives the
@@ -83,7 +83,7 @@ def chart_text(text: str) -> str:
     return shape_arabic(value)
 
 
-def _font_properties():
+def _font_properties():  # ترجع خصائص الخط العربي للرسوم
     path = arabic_font_path()
     if not path:
         return None
@@ -94,7 +94,7 @@ def _font_properties():
     return font_manager.FontProperties(family=[name, "DejaVu Sans"])
 
 
-def _style_axis(axis, prop) -> None:
+def _style_axis(axis, prop) -> None:  # تطبّق الخط العربي على العنوان والمحاور
     """Apply one Arabic font to the title, axes, ticks, and legend."""
     if prop is None:
         return
@@ -112,7 +112,7 @@ def _style_axis(axis, prop) -> None:
         title.set_fontproperties(prop)
 
 
-def _bar_figure(labels: list[str], values: list[float], title: str, prop):
+def _bar_figure(labels: list[str], values: list[float], title: str, prop):  # ترسم مخطط أعمدة
     figure, axis = plt.subplots(figsize=(8, 4.2))
     axis.bar(range(len(values)), values, color="#2F6FED")
     axis.set_xticks(range(len(labels)))
@@ -123,13 +123,13 @@ def _bar_figure(labels: list[str], values: list[float], title: str, prop):
     return figure
 
 
-def _save_bar(path: Path, labels: list[str], values: list[float], title: str, prop) -> None:
+def _save_bar(path: Path, labels: list[str], values: list[float], title: str, prop) -> None:  # تحفظ مخطط الأعمدة كصورة
     figure = _bar_figure(labels, values, title, prop)
     figure.savefig(path, dpi=120)
     plt.close(figure)
 
 
-def _pie_figure(labels: list[str], values: list[float], title: str, prop):
+def _pie_figure(labels: list[str], values: list[float], title: str, prop):  # ترسم مخطط دائري
     figure, axis = plt.subplots(figsize=(6.5, 4.5))
     axis.pie(
         values,
@@ -142,13 +142,13 @@ def _pie_figure(labels: list[str], values: list[float], title: str, prop):
     return figure
 
 
-def _save_pie(path: Path, labels: list[str], values: list[float], title: str, prop) -> None:
+def _save_pie(path: Path, labels: list[str], values: list[float], title: str, prop) -> None:  # تحفظ المخطط الدائري كصورة
     figure = _pie_figure(labels, values, title, prop)
     figure.savefig(path, dpi=120)
     plt.close(figure)
 
 
-def _line_figure(timeline: list[dict], prop):
+def _line_figure(timeline: list[dict], prop):  # ترسم مخطط العدّ عبر الزمن
     figure, axis = plt.subplots(figsize=(8, 4.2))
     times = [float(row.get("time_sec", 0)) for row in timeline]
     axis.plot(times, [row.get("detections", 0) for row in timeline], label=chart_text("اكتشافات الإطار"))
@@ -165,13 +165,13 @@ def _line_figure(timeline: list[dict], prop):
     return figure
 
 
-def _save_line(path: Path, timeline: list[dict], prop) -> None:
+def _save_line(path: Path, timeline: list[dict], prop) -> None:  # تحفظ مخطط الزمن كصورة
     figure = _line_figure(timeline, prop)
     figure.savefig(path, dpi=120)
     plt.close(figure)
 
 
-def chart_images(result: dict, folder: Path) -> list[tuple[str, Path]]:
+def chart_images(result: dict, folder: Path) -> list[tuple[str, Path]]:  # تنشئ صور المخططات من الأعداد المقاسة
     """Create charts from measured counts. Empty series are skipped."""
     folder.mkdir(parents=True, exist_ok=True)
     prop = _font_properties()
@@ -213,11 +213,11 @@ _BIDI_MARKS = dict.fromkeys(
 )
 
 
-def strip_bidi_marks(text: str) -> str:
+def strip_bidi_marks(text: str) -> str:  # تزيل علامات الاتجاه المخفية من النص
     return str(text).translate(_BIDI_MARKS)
 
 
-def prepare_mixed_line(text: str) -> str:
+def prepare_mixed_line(text: str) -> str:  # ترجع السطر المنطقي بدون علامات الاتجاه
     """Logical line with bidi control marks removed.
 
     Times stay in clock order because the label and the value are drawn as
@@ -226,7 +226,7 @@ def prepare_mixed_line(text: str) -> str:
     return strip_bidi_marks(text)
 
 
-def _is_arabic_char(char: str) -> bool:
+def _is_arabic_char(char: str) -> bool:  # هل الحرف عربي؟
     code = ord(char)
     return (
         0x0600 <= code <= 0x06FF
@@ -238,7 +238,7 @@ def _is_arabic_char(char: str) -> bool:
     )
 
 
-def _run_kind(char: str) -> str | None:
+def _run_kind(char: str) -> str | None:  # تحدّد نوع الحرف: عربي أو لاتيني/رقم
     """Arabic and Latin/digits are strong. Punctuation stays with the current run."""
     if char.isspace() or char in "/\\-–—.,:;×xX()[]":
         return None
@@ -247,7 +247,7 @@ def _run_kind(char: str) -> str | None:
     return "ltr"
 
 
-def _value_runs(value: str) -> list[tuple[str, str]]:
+def _value_runs(value: str) -> list[tuple[str, str]]:  # تقسّم القيمة إلى مقاطع عربية ومقاطع من اليسار لليمين
     """Split a value into Arabic runs and left-to-right runs such as ``00:28``."""
     runs: list[tuple[str, str]] = []
     buf: list[str] = []
@@ -271,7 +271,7 @@ def _value_runs(value: str) -> list[tuple[str, str]]:
     return runs
 
 
-def line_runs(text: str) -> list[tuple[str, str]]:
+def line_runs(text: str) -> list[tuple[str, str]]:  # تقسّم سطر PDF إلى مقاطع: العنوان يميناً والقيمة يساره
     """Runs for one PDF line, label on the right and the value to its left.
 
     A line without a colon stays one Arabic run. A ``label: value`` line is not
@@ -293,7 +293,7 @@ def line_runs(text: str) -> list[tuple[str, str]]:
     return runs
 
 
-def pdf_draw_strings(text: str) -> list[str]:
+def pdf_draw_strings(text: str) -> list[str]:  # ترجع النصوص التي تُرسم فعلاً للسطر
     """Exact strings painted for one logical line. Control marks are never included."""
     shown: list[str] = []
     for kind, value in line_runs(text):
@@ -301,7 +301,7 @@ def pdf_draw_strings(text: str) -> list[str]:
     return shown
 
 
-def _latin_font_path() -> str | None:
+def _latin_font_path() -> str | None:  # ترجع خطاً يدعم الحروف اللاتينية
     """A face that can draw filenames and other Latin values."""
     import matplotlib
 
@@ -316,14 +316,14 @@ def _latin_font_path() -> str | None:
     return None
 
 
-def _font_covers(path: str, text: str) -> bool:
+def _font_covers(path: str, text: str) -> bool:  # هل الخط يغطي كل حروف النص؟
     from matplotlib.ft2font import FT2Font
 
     font = FT2Font(path)
     return all(char.isspace() or font.get_char_index(ord(char)) != 0 for char in text)
 
 
-def _draw_pdf_runs(
+def _draw_pdf_runs(  # ترسم مقاطع النص من الحافة اليمنى
     pdf,
     strings: list[str],
     width: float,
@@ -359,7 +359,7 @@ def _draw_pdf_runs(
     pdf.set_xy(pdf.l_margin, y + height)
 
 
-def wrap_logical_line(text: str, width: float, measure) -> list[str]:
+def wrap_logical_line(text: str, width: float, measure) -> list[str]:  # تلفّ السطر المنطقي قبل معالجة الاتجاه
     """Wrap logical text before bidi, so a colon is not stranded on the next line."""
     words = prepare_mixed_line(text).split(" ")
     lines: list[str] = []
@@ -382,7 +382,7 @@ def wrap_logical_line(text: str, width: float, measure) -> list[str]:
     return lines or [""]
 
 
-def report_source_label(result: dict) -> str:
+def report_source_label(result: dict) -> str:  # ترجع اسم الملف فقط بدون مسار الرفع
     """Filename only. Full upload paths are not printed in the PDF."""
     raw = result.get("source_name")
     if raw is None or not str(raw).strip():
@@ -396,7 +396,7 @@ def report_source_label(result: dict) -> str:
     return name or "—"
 
 
-def report_paragraphs(result: dict) -> list[str]:
+def report_paragraphs(result: dict) -> list[str]:  # ترجع أسطر التقرير العربية قبل التشكيل واللف
     """Logical Arabic lines for the PDF, before shaping and wrapping."""
     lines = [
         "هذا التقرير مبني على قياسات جلسة المعالجة الحالية فقط.",
@@ -440,7 +440,7 @@ def report_paragraphs(result: dict) -> list[str]:
     return lines
 
 
-def generate_pdf_report(result: dict, destination: Path | None = None) -> Path:
+def generate_pdf_report(result: dict, destination: Path | None = None) -> Path:  # تنشئ تقرير PDF وترفض إنشاءه إذا لم تُعالج بيانات
     """Build a PDF report. The file is refused when nothing was processed."""
     if not result or int(result.get("processed_frames") or 0) <= 0:
         raise ExportError("لا توجد نتائج معالجة كافية لإنشاء التقرير")
@@ -466,7 +466,7 @@ def generate_pdf_report(result: dict, destination: Path | None = None) -> Path:
         latin_font = None
     pdf.add_page()
 
-    def write_ar(text: str, size: int = 12, height: int = 8) -> None:
+    def write_ar(text: str, size: int = 12, height: int = 8) -> None:  # تكتب سطراً عربياً في PDF مع اللف
         # Wrap the logical line first, then paint each run. A label and its
         # value are separate cells, so times stay in clock order without LRM/RLM.
         pdf.set_font("AppFont", size=size)
@@ -492,7 +492,7 @@ def generate_pdf_report(result: dict, destination: Path | None = None) -> Path:
         "السرعة بالكيلومتر في الساعة تقديرية ولا تُعد قياساً حقيقياً إلا بعد معايرة الكاميرا ومعرفة مسافة حقيقية في المشهد."
     )
 
-    def add_image(title: str, image_path: Path) -> None:
+    def add_image(title: str, image_path: Path) -> None:  # تضيف صفحة بصورة وعنوان
         if not image_path.is_file():
             return
         pdf.add_page()
@@ -514,7 +514,7 @@ def generate_pdf_report(result: dict, destination: Path | None = None) -> Path:
     return target
 
 
-def preview_image(image, width: int = 720):
+def preview_image(image, width: int = 720):  # تصغّر صورة المعاينة بدون تغيير القياسات
     """Shrink a preview image for the interface without changing measured frames."""
     if image is None:
         return None

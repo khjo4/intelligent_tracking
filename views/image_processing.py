@@ -27,12 +27,14 @@ from ui.session_media import get_shared_video, remember_video, render_session_ba
 from ui.theme import page_header
 
 
+# _load_uploaded_image: بتقرأ الصورة المرفوعة وبتحولها لمصفوفة صورة
 def _load_uploaded_image(uploaded) -> np.ndarray | None:
     try:
         data = read_upload_bounded(uploaded, IMAGE_UPLOAD_MAX_BYTES)
     except VideoOpenError as exc:
         st.error(str(exc))
         return None
+    # منفك ترميز الصورة لصورة ملونة
     image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         st.error("تعذر قراءة الصورة")
@@ -40,6 +42,7 @@ def _load_uploaded_image(uploaded) -> np.ndarray | None:
     return image
 
 
+# _safe_frame: بتجيب إطار من الفيديو بأمان، وإذا صار خطأ بتطلع رسالة
 def _safe_frame(path: str, index: int = 0):
     try:
         return read_frame_at(path, index)
@@ -48,6 +51,7 @@ def _safe_frame(path: str, index: int = 0):
         return None
 
 
+# render: الدالة الرئيسية لمختبر المعالجة، فيها خمس تبويبات
 def render(*, embedded: bool = False) -> None:
     if not embedded:
         page_header("تقنيات المعالجة", "مرشحات، شكل، خلفية، تدفق، ومحيطات")
@@ -59,6 +63,7 @@ def render(*, embedded: bool = False) -> None:
         type=["mp4", "avi", "mov"],
         key="dip_upload",
     )
+    # إذا انرفع فيديو جديد منحفظه ومنشاركه مع باقي الصفحات
     if video_file is not None:
         file_id = getattr(video_file, "file_id", None)
         signature = ("dip", file_id) if file_id else ("dip", video_file.name, video_file.size)
@@ -81,12 +86,15 @@ def render(*, embedded: bool = False) -> None:
             st.caption(display_video_name(video_path))
     image = _load_uploaded_image(image_file) if image_file is not None else None
 
+    # التبويبات الخمسة: المرشحات، الشكلية، طرح الخلفية، التدفق، المحيطات
     filters_tab, morph_tab, background_tab, flow_tab, contour_tab = st.tabs(
         ["المرشحات", "العمليات الشكلية", "طرح الخلفية", "التدفق البصري", "المحيطات"]
     )
 
+    # المرشحات: غاوسي ووسيط وثنائي الجانب
     with filters_tab:
         st.caption("غاوسي (Gaussian) للتنعيم، وسيط (Median) للضوضاء، وثنائي الجانب (Bilateral) للحفاظ على الحواف.")
+        # إذا ما في صورة منستخدم أول إطار من الفيديو
         if image is None and video_path:
             image = _safe_frame(video_path, 0)
         if image is None:
@@ -109,11 +117,13 @@ def render(*, embedded: bool = False) -> None:
                 "bilateral_sigma_color": st.slider("سيجما اللون (Sigma Color)", 10.0, 200.0, 75.0, 5.0),
                 "bilateral_sigma_space": st.slider("سيجما المسافة (Sigma Space)", 10.0, 200.0, 75.0, 5.0),
             }
+            # منطبّق المرشح ومنعرض الصورة قبل وبعد
             filtered = apply_filter(image, kind, params)
             c1, c2 = st.columns(2)
             c1.image(bgr_to_rgb(image), caption="الأصل", width='stretch')
             c2.image(bgr_to_rgb(filtered), caption="بعد المرشح", width='stretch')
 
+    # العمليات الشكلية: تآكل وتمدد وفتح وإغلاق
     with morph_tab:
         st.caption("تآكل، تمدد، فتح، وإغلاق.")
         source = image
@@ -122,6 +132,7 @@ def render(*, embedded: bool = False) -> None:
         if source is None:
             st.info("ارفع صورة أو فيديو.")
         else:
+            # منحوّل الصورة لرمادي وبعدين لأبيض وأسود حسب العتبة
             gray = cv2.cvtColor(source, cv2.COLOR_BGR2GRAY)
             threshold = st.slider("عتبة التحويل إلى صورة ثنائية", 0, 255, 127)
             _, binary = cv2.threshold(gray, threshold, 255, cv2.THRESH_BINARY)
@@ -129,12 +140,14 @@ def render(*, embedded: bool = False) -> None:
                                      format_func=lambda n: {"erode": "تآكل", "dilate": "تمدد", "open": "فتح", "close": "إغلاق"}[n])
             size = st.slider("حجم العنصر البنائي", 1, 21, 5, 2)
             result = apply_morphology(binary, operation, size)
+            # منعد البكسلات البيضا قبل وبعد العملية
             before = int(np.count_nonzero(binary))
             after = int(np.count_nonzero(result))
             c1, c2 = st.columns(2)
             c1.image(binary, caption=f"ثنائي — بكسل أبيض: {before}", width='stretch')
             c2.image(result, caption=f"بعد العملية — بكسل أبيض: {after}", width='stretch')
 
+    # طرح الخلفية: MOG2 وKNN
     with background_tab:
         st.caption("خليط غاوسي (MOG2) وأقرب الجيران (KNN) يحددان البكسلات المتحركة، من غير تصنيف الجسم.")
         if not video_path:
@@ -146,6 +159,7 @@ def render(*, embedded: bool = False) -> None:
                 frames = read_frames(video_path, count)
                 models = BackgroundModels(history=history, var_threshold=16, detect_shadows=True)
                 mog2 = knn = None
+                # كل إطار بيعلّم النموذجين الخلفية، ومنآخد قناع آخر إطار
                 for frame in frames:
                     mog2, knn = models.apply_both(frame, threshold=200)
                 st.session_state.bg_preview = {
@@ -163,9 +177,11 @@ def render(*, embedded: bool = False) -> None:
                 c1.image(bgr_to_rgb(preview["frame"]), caption="الإطار الأخير", width='stretch')
                 c2.image(preview["mog2"], caption=f"MOG2 — {preview['mog2_pixels']} بكسل", width='stretch')
                 c3.image(preview["knn"], caption=f"KNN — {preview['knn_pixels']} بكسل", width='stretch')
+                # الفرق بين القناعين
                 difference = cv2.absdiff(preview["mog2"], preview["knn"])
                 st.image(difference, caption=f"الفرق المطلق بين القناعين — {int(np.count_nonzero(difference))} بكسل مختلف", width='stretch')
 
+    # التدفق البصري: Lucas-Kanade وFarneback
     with flow_tab:
         st.caption(
             "Lucas-Kanade لنقاط محددة، و Farneback لكل بكسل. "
@@ -193,14 +209,17 @@ def render(*, embedded: bool = False) -> None:
             st.caption(f"سيُحسب التدفق بين الإطار {int(index)} والإطار {int(index) + 1}.")
             if st.button("مقارنة طريقتي التدفق", key="flow_run"):
                 try:
+                    # التدفق بيحتاج إطارين ورا بعض
                     first, second = read_two_frames(video_path, int(index))
                 except VideoOpenError as exc:
                     st.error(str(exc))
                 else:
                     prev = to_gray(first)
                     gray = to_gray(second)
+                    # Farneback لكل بكسل، وLucas-Kanade لنقاط محددة
                     farne_vis, flow = farneback_visual(prev, gray)
                     luke_vis, vectors = lucas_kanade_visual(second, prev, gray)
+                    # متوسط مقدار الحركة
                     magnitude = float(np.mean(np.linalg.norm(flow, axis=2)))
                     st.session_state.flow_preview = {
                         "first": first,
@@ -236,6 +255,7 @@ def render(*, embedded: bool = False) -> None:
                     width='stretch',
                 )
 
+    # المحيطات: منطلّع حدود المناطق المتحركة
     with contour_tab:
         st.caption("حدود المناطق المتحركة بعد حذف المساحات الصغيرة.")
         if not video_path:
@@ -247,9 +267,11 @@ def render(*, embedded: bool = False) -> None:
                 frames = read_frames(video_path, count)
                 models = BackgroundModels(history=max(10, count), detect_shadows=True)
                 mask = None
+                # منتعلم الخلفية بـ MOG2، بعدين عملية فتح لتنظيف القناع
                 for frame in frames:
                     mask = models.apply(frame, "MOG2", threshold=200)
                 mask = apply_morphology(mask, "open", 3)
+                # منحذف المناطق الصغيرة ومنرسم مربعات حوالين الباقي
                 regions = find_regions(mask, minimum)
                 drawn = draw_regions(frames[-1], regions)
                 st.session_state.contour_preview = {

@@ -1,12 +1,12 @@
 """MOG2 and KNN background subtraction."""
-
+#طرح الخلفية باستخدام MOG2 و KNN
 from __future__ import annotations
 
 import cv2
 import numpy as np
 
 
-def create_subtractor(
+def create_subtractor(  # تنشئ نموذج طرح الخلفية (MOG2 أو KNN)
     method: str,
     history: int = 500,
     var_threshold: float = 16.0,
@@ -35,7 +35,7 @@ def create_subtractor(
     )
 
 
-def foreground_mask(
+def foreground_mask(  # تحدّث النموذج وترجع قناع الجسم المتحرك
     subtractor,
     frame: np.ndarray,
     threshold: int = 200,
@@ -53,10 +53,10 @@ def foreground_mask(
     return binary
 
 
-class BackgroundModels:
+class BackgroundModels:  # تجمع نموذجَي MOG2 وKNN لنفس البث
     """Hold one MOG2 model and one KNN model for the same stream."""
 
-    def __init__(
+    def __init__(  # تهيّئ النموذجين بنفس الإعدادات
         self,
         history: int = 500,
         var_threshold: float = 16.0,
@@ -68,12 +68,12 @@ class BackgroundModels:
         self.mog2 = create_subtractor("MOG2", history, var_threshold, detect_shadows)
         self.knn = create_subtractor("KNN", history, var_threshold, detect_shadows)
 
-    def apply(self, frame: np.ndarray, method: str, threshold: int = 200) -> np.ndarray:
+    def apply(self, frame: np.ndarray, method: str, threshold: int = 200) -> np.ndarray:  # تحدّث النموذج المطلوب فقط وترجع قناعه
         """Update only the requested model and return its binary mask."""
         subtractor = self.knn if method.upper() == "KNN" else self.mog2
         return foreground_mask(subtractor, frame, threshold)
 
-    def apply_both(self, frame: np.ndarray, threshold: int = 200) -> tuple[np.ndarray, np.ndarray]:
+    def apply_both(self, frame: np.ndarray, threshold: int = 200) -> tuple[np.ndarray, np.ndarray]:  # تحدّث النموذجين معاً (لصفحة المقارنة)
         """Update both models. Used by the comparison laboratory."""
         return (
             foreground_mask(self.mog2, frame, threshold),

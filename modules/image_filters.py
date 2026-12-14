@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 
-def odd_kernel(value: int, minimum: int = 1, maximum: int = 31) -> int:
+def odd_kernel(value: int, minimum: int = 1, maximum: int = 31) -> int:  # تجعل حجم النواة فردياً ضمن الحدود
     """Clamp a kernel size to an odd integer inside the accepted range."""
     size = int(value)
     size = max(minimum, min(maximum, size))

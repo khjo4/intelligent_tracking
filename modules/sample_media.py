@@ -1,5 +1,5 @@
 """Synthetic motion clips and the optional real traffic sample."""
-
+#فيديو تجريبي لطرق الحركة الكلاسيكية
 from __future__ import annotations
 
 import os
@@ -17,7 +17,7 @@ MIN_SAMPLE_BYTES = 100_000
 _CHUNK_BYTES = 64 * 1024
 
 
-def generate_motion_sample(
+def generate_motion_sample(  # تنشئ فيديو تجريبياً لطرق الحركة الكلاسيكية
     path: str | Path,
     width: int = 640,
     height: int = 360,
@@ -58,7 +58,7 @@ def generate_motion_sample(
     return destination
 
 
-def sample_is_ready(path: Path) -> bool:
+def sample_is_ready(path: Path) -> bool:  # هل الملف المنزَّل فيديو صالح؟
     """True when a previous download is already a usable video file."""
     try:
         return path.is_file() and path.stat().st_size >= MIN_SAMPLE_BYTES
@@ -66,7 +66,7 @@ def sample_is_ready(path: Path) -> bool:
         return False
 
 
-def ensure_traffic_sample(destination: Path | None = None, timeout: int = 60) -> Path:
+def ensure_traffic_sample(destination: Path | None = None, timeout: int = 60) -> Path:  # ترجع فيديو الشارع وتنزّله مرة واحدة
     """Return the street sample, downloading it once into ``assets``."""
     target = Path(destination or SAMPLE_TRAFFIC_PATH)
     if sample_is_ready(target):
@@ -74,7 +74,7 @@ def ensure_traffic_sample(destination: Path | None = None, timeout: int = 60) ->
     return download_traffic_sample(target, timeout=timeout)
 
 
-def download_traffic_sample(destination: Path | None = None, timeout: int = 60) -> Path:
+def download_traffic_sample(destination: Path | None = None, timeout: int = 60) -> Path:  # تنزّل فيديو الشارع النموذجي المحدد
     """Download the pinned street-level clip used as a real-object demo.
 
     A file that is already present and large enough is reused. The clip is
@@ -107,7 +107,7 @@ def download_traffic_sample(destination: Path | None = None, timeout: int = 60) 
     return target
 
 
-def _stream_sample(response, partial: Path) -> None:
+def _stream_sample(response, partial: Path) -> None:  # تحفظ البث المنزَّل في ملف مؤقت مع فحص الحجم
     length = response.headers.get("Content-Length") if getattr(response, "headers", None) else None
     if length:
         try:

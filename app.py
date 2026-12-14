@@ -13,16 +13,19 @@ from ui.sidebar import render_sidebar
 from ui.state import init_state
 from ui.theme import inject_css, render_brand_header
 
+# منشغّل منه البرنامج بـ streamlit run app.py
 logging.basicConfig(level=logging.INFO)
 ensure_dirs()
 enforce_storage_limits()
 
+# إعدادات الصفحة: العنوان والأيقونة والعرض الكامل
 st.set_page_config(
     page_title="نظام ذكي لكشف وتتبع الأجسام",
     page_icon=":material/center_focus_strong:",
     layout="wide",
     initial_sidebar_state="auto",
 )
+#    ومنحمّل التصميم
 init_state()
 inject_css()
 

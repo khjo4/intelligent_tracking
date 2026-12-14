@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 
-def format_duration(seconds: float | None) -> str:
+def format_duration(seconds: float | None) -> str:  # تنسّق المدة بصيغة ساعة:دقيقة:ثانية
     """Format a duration as HH:MM:SS or MM:SS."""
     if seconds is None:
         return "—"
@@ -23,7 +23,7 @@ def format_duration(seconds: float | None) -> str:
     return f"{minutes:02d}:{secs:02d}"
 
 
-def format_fps(value: float | None) -> str:
+def format_fps(value: float | None) -> str:  # تنسّق معدل الإطارات بالثانية
     """Format a measured frame rate."""
     if value is None:
         return "—"
@@ -36,7 +36,7 @@ def format_fps(value: float | None) -> str:
     return f"{number:.2f}"
 
 
-def format_count(value: float | int | None) -> str:
+def format_count(value: float | int | None) -> str:  # تنسّق العدد بأرقام إنجليزية
     """Format an integer count using Western digits."""
     if value is None:
         return "0"

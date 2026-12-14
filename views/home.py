@@ -13,6 +13,7 @@ from modules.system_info import collect_runtime_info, probe_compute_status, stor
 from ui.jobs import get_job
 from ui.navigation import NAV_PAGES
 
+# أسماء الأرقام اللي منعرضها بملخص الصفحة الرئيسية
 _SUMMARY_LABELS = (
     "إجمالي الاكتشافات",
     "المسارات الفريدة",
@@ -22,7 +23,9 @@ _SUMMARY_LABELS = (
 )
 
 
+# _render_landing: بتعرض واجهة الترحيب مع الرسمة وأزرار البداية
 def _render_landing() -> None:
+    # قسم الترحيب مكتوب HTML مع رسمة SVG توضيحية
     st.markdown(
         """
         <section class="landing-hero" dir="rtl">
@@ -81,6 +84,7 @@ def _render_landing() -> None:
         unsafe_allow_html=True,
     )
 
+    # الأزرار التلاتة: التحليل والتقارير ومختبر المعالجة
     st.markdown('<div class="landing-action-title" dir="rtl">ابدأ من هنا <span>اختر طريقة التحليل المناسبة لك</span></div>', unsafe_allow_html=True)
     with st.container(key="landing_actions"):
         columns = st.columns(3)
@@ -99,16 +103,19 @@ def _render_landing() -> None:
                     _open_page(page_key)
 
 
+# _open_page: بتنقلنا لصفحة تانية حسب اسمها
 def _open_page(page_key: str) -> None:
     page = NAV_PAGES.get(page_key)
     if page is not None:
         st.switch_page(page)
 
 
+# _status_cell: بتبني خانة وحدة بشريط الحالة
 def _status_cell(label: str, value: str, note: str = "", *, missing: bool = False) -> str:
     note_html = ""
     if note:
         css = "missing" if missing else ""
+        # html.escape لحماية النص قبل ما نحطه بالـ HTML
         note_html = f'<em class="{css}">{html.escape(note)}</em>'
     return (
         "<article>"
@@ -119,9 +126,11 @@ def _status_cell(label: str, value: str, note: str = "", *, missing: bool = Fals
     )
 
 
+# _render_status_strip: بتعرض شريط الحالة: النموذج والجهاز وعدد الفيديوهات والتقارير
 def _render_status_strip() -> None:
     settings = st.session_state.get("settings") or {}
     model = Path(coerce_model_path(settings.get("model_path")))
+    # منتأكد إنو ملف أوزان النموذج موجود
     weights_ok = model.is_file()
     compute = probe_compute_status()
     counts = storage_counts()
@@ -141,19 +150,23 @@ def _render_status_strip() -> None:
     st.markdown(f'<section class="status-strip" dir="rtl">{cells}</section>', unsafe_allow_html=True)
 
 
+# _summary_items: بتختار من النتائج بس الأرقام الأساسية
 def _summary_items(data: dict) -> list[tuple[str, str]]:
     wanted = set(_SUMMARY_LABELS)
     return [item for item in primary_metrics(data) if item[0] in wanted]
 
 
+# _render_summary: بتعرض ملخص أرقام المعالجة الحالية أو آخر تحليل
 def _render_summary() -> None:
     """Key figures only. Charts and the heatmap stay on the reports page."""
     job = get_job()
     result = st.session_state.get("result")
     completed = bool(result and result.get("has_analysis"))
+    # إذا ما في معالجة ولا تحليل خالص، ما منعرض شي
     if job is None and not completed:
         return
     data = None
+    # إذا في معالجة شغّالة منعرض أرقامها المباشرة، وإلا منعرض آخر نتيجة
     if job is not None and int(getattr(job, "processed", 0) or 0) > 0:
         data = job.live_stats(include_history=False)
         title = "ملخص المعالجة الحالية"
@@ -176,6 +189,7 @@ def _render_summary() -> None:
             _open_page("reports")
 
 
+# _render_about: بتعرض تعريف المشروع والمراجع وإصدارات المكتبات
 def _render_about() -> None:
     st.markdown(
         '<div class="landing-action-title" dir="rtl">حول المشروع <span>تعريف مختصر</span></div>',
@@ -211,6 +225,7 @@ def _render_about() -> None:
             )
 
 
+# render: الدالة الرئيسية، بترتب أقسام الصفحة
 def render() -> None:
     _render_summary()
     _render_status_strip()
